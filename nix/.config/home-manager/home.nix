@@ -176,6 +176,13 @@ in
   # Manage fonts through fontconfig.
   fonts.fontconfig.enable = true;
 
+  # fontconfig treats a cache as valid while the mtime of its dir stays the
+  # same. Every mtime in the nix store is 1970, so the cache of
+  # ~/.nix-profile/share/fonts keeps fonts that a new generation removed.
+  home.activation.fontCache = lib.hm.dag.entryAfter [ "installPackages" "linkGeneration" ] ''
+    $DRY_RUN_CMD ${pkgs.fontconfig}/bin/fc-cache -f
+  '';
+
   # Do not display notifications about home-manager news.
   news.display = "silent";
 

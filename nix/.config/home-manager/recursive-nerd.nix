@@ -30,7 +30,7 @@ stdenvNoCC.mkDerivation rec {
     mkdir -p $out/share/fonts/opentype
     # Only the styles that kitty and awesome use. font-patcher opens the source
     # font for writing, so copy it out of the read-only store first.
-    install -m 644 -t . ${pkgs.recursive}/share/fonts/opentype/RecursiveMonoLnrSt-{Regular,Italic,Black,BlackItalic}.otf
+    install -m 644 -t . ${pkgs.recursive}/share/fonts/opentype/RecursiveMonoLnrSt-{Regular,Italic,Bold,Black,BlackItalic}.otf
     printf '%s\n' RecursiveMonoLnrSt-*.otf \
       | xargs -P $NIX_BUILD_CORES -I {} python font-patcher {} --quiet --careful --complete --outputdir $out/share/fonts/opentype
     # fontforge clears the monospace flags of the source font, because its code ligatures are wider
