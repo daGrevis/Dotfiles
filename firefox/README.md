@@ -20,6 +20,7 @@ Web browser. This file records my theme, my add-ons and how I apply my prefs.
 - [Simple Translate](https://addons.mozilla.org/en-US/firefox/addon/simple-translate/)
 - [Tridactyl](https://addons.mozilla.org/en-US/firefox/addon/tridactyl-vim/)
 - [uBlock Origin](https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/)
+- [Violentmonkey](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/)
 
 ## Prefs
 
@@ -46,3 +47,13 @@ easier to find. Firefox reads it from the `chrome` directory of the profile at
 each start, if the pref `toolkit.legacyUserProfileCustomizations.stylesheets`
 is true. `user.js` sets this pref. `home.nix` links `userChrome.css` the same
 way as `user.js`.
+
+## Userscripts
+
+`no-white-flash.user.js` stops the white flash on a reload, in dark mode, of a
+site that renders a light theme before its dark theme. It works from the
+second visit to a site. The comment at the top of the file tells how.
+
+Violentmonkey runs it from its own copy, so a change to the file applies only
+after you install it again. To install it, drag the file onto the tab bar of
+Firefox. Violentmonkey opens its install page. Then confirm the installation.
