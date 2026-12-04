@@ -35,6 +35,15 @@ status=$(cat)
 # not quoted, because an empty one must add no argument at all.
 pane_target=${TMUX_PANE:+-t $TMUX_PANE}
 
+# Which Claude session runs in the pane, into @claude_session_id, for M-t in
+# .tmux.conf, which opens a fork of it. See fork-claude-tmux.sh. Both inputs
+# carry it, and it changes with /clear and /resume.
+session_id=$(printf '%s' "$status" | jq -r '.session_id // empty' 2> /dev/null)
+# shellcheck disable=SC2086 # See pane_target.
+if [ -n "$session_id" ] && [ "$session_id" != "$(tmux show-options -pqv $pane_target @claude_session_id 2> /dev/null)" ]; then
+    tmux set-option -p $pane_target @claude_session_id "$session_id" 2> /dev/null
+fi
+
 # Claude runs a statusLine command for the first time with the first answer, so
 # a session that only opened shows no bar at all. The SessionStart hook runs
 # this script with its own input, which puts the bar up at 0 until the first
