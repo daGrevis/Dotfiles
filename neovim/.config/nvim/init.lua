@@ -438,6 +438,18 @@ vim.api.nvim_create_autocmd({ 'BufLeave', 'FocusLost', 'VimLeavePre' }, {
   end,
 })
 
+-- Exit when the UI is gone (for example, the terminal closed). If an error occurs at exit (for example,
+-- E136 from the ShaDa write), the --embed server waits for a key at the hit-enter prompt forever. It
+-- keeps its LSP servers and queues all their messages, so it grows to gigabytes.
+-- Remove after an upgrade to a release with https://github.com/neovim/neovim/pull/42494.
+vim.api.nvim_create_autocmd('VimLeave', {
+  callback = function()
+    if vim.v.exiting ~= 0 and #vim.api.nvim_list_uis() == 0 and vim.tbl_contains(vim.v.argv, '--embed') then
+      os.exit(vim.v.exiting)
+    end
+  end,
+})
+
 -- Tabline on top.
 
 -- Always show the tabline.
