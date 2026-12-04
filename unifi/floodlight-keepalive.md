@@ -38,7 +38,7 @@ So: **read from Postgres, write over the REST API.**
   port `5433`, database `unifi-protect`, user `unifi-protect`, **no password**
   (peer authentication). Because it is peer auth, the OS user running `psql`
   must map to the `unifi-protect` role. If you run as `root`, use
-  `-P "sudo -u unifi-protect psql"`.
+  `-P "setpriv --reuid=unifi-protect --regid=unifi-protect --init-groups psql"`.
 - Table: **`events`**. Relevant columns:
   - `id` (text pk), `type` (`motion`, `smartDetectZone`, `smartDetectLine`,
     `smartAudioDetect`, `ring`, ...)
@@ -252,7 +252,8 @@ without touching the light.
 - On UniFi OS, filesystem changes outside persistent storage can be wiped by
   firmware updates. Put the script somewhere persistent (or redeploy after
   updates), and consider a process manager if you want it to survive reboots.
-- Peer auth: run as the `unifi-protect` OS user, or use `-P "sudo -u unifi-protect psql"`.
+- Peer auth: run as the `unifi-protect` OS user, or use
+  `-P "setpriv --reuid=unifi-protect --regid=unifi-protect --init-groups psql"`.
 
 ## How to extend
 
