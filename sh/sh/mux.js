@@ -441,6 +441,17 @@ const main = async () => {
     return
   }
 
+  // tmux can't create or find a session with this name as given: "." and ":"
+  // split the target, "#" starts a format, "\" gets escaped, control chars are
+  // rejected and a leading "$" is read as a session ID. Don't create it.
+  if (/[.:#\\\x00-\x1f\x7f]|^\$/.test(nextSession)) {
+    await spawnFile('tmux', [
+      'display-message',
+      `Invalid session: ${nextSession}`,
+    ])
+    return
+  }
+
   // If we couldn't start a tmuxinator session, create a tmux session and switch to it.
   await startNewTmuxSession(nextSession)
   await switchToTmuxSession(nextSession)
