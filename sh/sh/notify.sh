@@ -13,6 +13,11 @@
 # sets it again when it opens. So before each notification, notify.sh clears
 # the flag of the app and restarts usernoted, which reads it at start.
 #
+# The fourth argument is a URL. On macOS outside tmux, a click on the
+# notification opens it in the default browser. Such a notification has no
+# group, so that it does not replace an earlier one with other news.
+# notify-queue.sh uses it.
+#
 # On macOS, uses alerter which prints the user's action to stdout. On click
 # (@CONTENTCLICKED), we focus the terminal and switch tmux to the captured target.
 # If the terminal is closed, it opens via the .app bundle (correct dock icon) with
@@ -63,6 +68,7 @@
 title="${1:-Notification}"
 message="${2:-Done}"
 sender="${3:-}"
+url="${4:-}"
 
 # Shared tmux variables (used by both macOS and Linux paths).
 if [ -n "$TMUX" ]; then
@@ -166,6 +172,13 @@ EOF
       "$tmux_bin" -S "$socket" set-hook -p -t "$TMUX_PANE" pane-focus-in \
         "run-shell -b '{ for f in ${alerter_pid_file}.*; do pid=\$(cat \$f 2>/dev/null) && kill \$pid 2>/dev/null; rm -f \$f; done; ${tmux_bin} -S ${socket} set-hook -p -t ${TMUX_PANE} -u pane-focus-in; } >/dev/null 2>&1'"
     fi
+  elif [ -n "$url" ] && [ -z "$skip_gui" ]; then
+    (
+      result=$(alerter --title "$title" --message "$message" --sender "$sender")
+      if [ "$result" = "@CONTENTCLICKED" ] || [ "$result" = "@ACTIONCLICKED" ]; then
+        open "$url"
+      fi
+    ) </dev/null >/dev/null 2>&1 &
   elif [ -z "$skip_gui" ]; then
     (alerter --title "$title" --message "$message" \
       --sender "$sender" \

@@ -18,7 +18,18 @@ let
     }
   ) { inherit (stdenv.hostPlatform) system; }).callPackage ./recursive-nerd.nix { };
   claude-code = pkgs.callPackage ./claude-code.nix { };
-  claude-afk = pkgs.callPackage ./claude-afk.nix { inherit claude-code dotfilesDirectory username; uid = 1001; gid = 100; };
+  # The packages of the afk image. They are Linux packages also on macOS, where
+  # Docker Desktop runs the image in a Linux VM.
+  afk-pkgs = if stdenv.hostPlatform.isLinux then pkgs else import pkgs.path { system = "${stdenv.hostPlatform.parsed.cpu.name}-linux"; };
+  afk = pkgs.callPackage ./afk.nix {
+    inherit claude-code dotfilesDirectory;
+    image = afk-pkgs.callPackage ./afk-image.nix {
+      claude-code = afk-pkgs.callPackage ./claude-code.nix { };
+      inherit username;
+      uid = if stdenv.hostPlatform.isLinux then 1001 else 501;
+      gid = if stdenv.hostPlatform.isLinux then 100 else 20;
+    };
+  };
   fetch-logos = pkgs.callPackage ./fetch-logos.nix { src = /. + "${dotfilesDirectory}/fetch/logos"; };
   nix-rice = pkgs.callPackage (
     fetchTarball {
@@ -83,6 +94,7 @@ in
   nixpkgs.config.allowUnfree = true;
 
   home.packages = with pkgs; [
+    afk
     asciinema
     asdf-vm
     autojump
@@ -163,7 +175,6 @@ in
     ngrok
   ] ++ lib.optionals stdenv.hostPlatform.isLinux [
     xdotool
-    claude-afk
   ];
 
   # }}}
@@ -481,37 +492,84 @@ in
 
   # }}}
 
-  # {{{ claude-afk
+  # {{{ afk
 
-  # See claude-afk/README.md. The units are not systemd.user.services, for the
-  # same reason as the tunnel.
-  home.file.".config/systemd/user/claude-afk.service" = (lib.mkIf stdenv.hostPlatform.isLinux {
-    source = "${pkgs.writeTextDir "claude-afk.service" ''
+  # See afk/README.md. The units are not systemd.user.services, for the same
+  # reason as the tunnel.
+  #
+  # A tick starts the runs in the background and ends, see tick_command in
+  # afk.sh. KillMode=process and AbandonProcessGroup let the runs go on after
+  # the tick, and a run then ends at its timeout or at afk stop.
+  home.file.".config/systemd/user/afk.service" = (lib.mkIf stdenv.hostPlatform.isLinux {
+    source = "${pkgs.writeTextDir "afk.service" ''
       [Unit]
-      Description=Run a due claude-afk task if the usage limits allow it
+      Description=Start the due afk tasks
 
       [Service]
       Type=oneshot
-      ExecStart=${claude-afk}/bin/claude-afk tick
-      # SIGTERM goes only to the runner, which stops the container and commits
-      # the partial work before systemd stops the rest.
-      KillMode=mixed
-      TimeoutStopSec=60
-    ''}/claude-afk.service";
+      ExecStart=${afk}/bin/afk tick
+      KillMode=process
+    ''}/afk.service";
   });
 
-  home.file.".config/systemd/user/claude-afk.timer" = (lib.mkIf stdenv.hostPlatform.isLinux {
-    source = "${pkgs.writeTextDir "claude-afk.timer" ''
+  home.file.".config/systemd/user/afk.timer" = (lib.mkIf stdenv.hostPlatform.isLinux {
+    source = "${pkgs.writeTextDir "afk.timer" ''
       [Unit]
-      Description=Start claude-afk every 15 minutes
+      Description=Start afk every minute
 
       [Timer]
-      OnCalendar=*:0/15
+      OnCalendar=*:*:00
+      # With the default of 1 minute, a tick can come in the next minute.
+      AccuracySec=1s
 
       [Install]
       WantedBy=timers.target
-    ''}/claude-afk.timer";
+    ''}/afk.timer";
   });
+
+  # On macOS, a launchd agent in place of the units, at the same times as the
+  # timer. The path in the profile, and not in the store, so that a switch does
+  # not change the agent. The PATH gives the tasks the programs of the profile,
+  # of Homebrew and of /usr/local/bin. /usr/local/bin also has
+  # docker-credential-desktop, which docker starts when it pulls an image. The
+  # output of a tick goes to the log of each task, so the agent logs only
+  # errors.
+  launchd.agents.afk = lib.mkIf stdenv.hostPlatform.isDarwin {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${homeDirectory}/.nix-profile/bin/afk" "tick" ];
+      StartCalendarInterval = lib.genList (minute: { Minute = minute; }) 60;
+      AbandonProcessGroup = true;
+      EnvironmentVariables.PATH = "${homeDirectory}/.nix-profile/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+      StandardErrorPath = "${homeDirectory}/Library/Logs/afk.log";
+    };
+  };
+
+  # }}}
+
+  # {{{ notify-queue
+
+  # Shows the notifications that sh/sh/notify-queue.sh add queues, for example
+  # from an afk task. launchd starts send while the queue is not empty,
+  # and it needs the directory.
+  home.activation.notifyQueue = lib.mkIf stdenv.hostPlatform.isDarwin (lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    $DRY_RUN_CMD mkdir -p "${homeDirectory}/.local/state/notify-queue"
+  '');
+
+  launchd.agents.notify-queue = lib.mkIf stdenv.hostPlatform.isDarwin {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${homeDirectory}/sh/notify-queue.sh" "send" ];
+      QueueDirectories = [ "${homeDirectory}/.local/state/notify-queue" ];
+      # The alerter of a notification waits for the click after send ends, and
+      # launchd stops it with send without this.
+      AbandonProcessGroup = true;
+      # jq from the profile, and alerter from Homebrew.
+      EnvironmentVariables.PATH = "${homeDirectory}/.nix-profile/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+      StandardOutPath = "${homeDirectory}/Library/Logs/notify-queue.log";
+      StandardErrorPath = "${homeDirectory}/Library/Logs/notify-queue.log";
+    };
+  };
 
   # }}}
 }

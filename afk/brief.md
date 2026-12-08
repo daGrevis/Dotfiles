@@ -1,4 +1,4 @@
-This is an unattended run of the claude-afk task {{task}}. The user message is the instructions of the task, from its prompt.md.
+This is an unattended run of the afk task {{task}}. The user message is the instructions of the task, from its prompt.md.
 
 About this run:
 - Now: {{now}} ({{timezone}}).

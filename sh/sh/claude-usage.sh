@@ -17,8 +17,8 @@
 # With --tmux, the bars come out in tmux style sequences, for the status bar.
 # See bar.sh.
 #
-# With --raw, the JSON of the endpoint comes out as it is, for claude-afk, which
-# does its own calculations with the numbers. The exit codes are the same.
+# With --raw, the JSON of the endpoint comes out as it is, for afk, which does
+# its own calculations with the numbers. The exit codes are the same.
 
 tmux_styles=false
 [ "$1" = "--tmux" ] && tmux_styles=true
@@ -36,9 +36,14 @@ bar() {
 command -v curl > /dev/null || exit 1
 command -v jq > /dev/null || exit 1
 
-credentials="$HOME/.claude/.credentials.json"
-[ -f "$credentials" ] || exit 1
-token=$(jq -r '.claudeAiOauth.accessToken // empty' "$credentials")
+# On macOS, Claude Code keeps the credentials in the Keychain, and not in a file.
+if [ "$(uname)" = Darwin ]; then
+    credentials=$(security find-generic-password -s "Claude Code-credentials" -w 2> /dev/null)
+else
+    credentials=$(cat "$HOME/.claude/.credentials.json" 2> /dev/null)
+fi
+[ -n "$credentials" ] || exit 1
+token=$(printf '%s' "$credentials" | jq -r '.claudeAiOauth.accessToken // empty')
 [ -n "$token" ] || exit 1
 
 response=$(curl -sf --max-time 5 -H "Authorization: Bearer $token" https://api.anthropic.com/api/oauth/usage) || exit 2
