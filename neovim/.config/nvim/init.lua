@@ -2086,8 +2086,20 @@ vim.api.nvim_create_user_command('Md', function()
   end
   local host = vim.env.MD_HOSTNAME or 'localhost'
   local url = 'http://' .. host .. ':' .. MD_PORT .. '/' .. rel
+  vim.fn.setreg('*', url)
   vim.fn.setreg('+', url)
   vim.notify('Md: preview at ' .. url .. ' (copied to clipboard)', vim.log.levels.INFO)
+end, {})
+
+vim.api.nvim_create_user_command('CopyPath', function()
+  local file = vim.fn.expand '%:p'
+  if file == '' then
+    vim.notify('CopyPath: buffer has no file', vim.log.levels.ERROR)
+    return
+  end
+  vim.fn.setreg('*', file)
+  vim.fn.setreg('+', file)
+  vim.notify('CopyPath: ' .. file .. ' (copied to clipboard)', vim.log.levels.INFO)
 end, {})
 
 -- The line beneath this is called `modeline`. See `:help modeline`
