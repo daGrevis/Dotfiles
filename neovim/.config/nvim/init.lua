@@ -540,6 +540,28 @@ local function get_tabline_labels(tabs)
   return generate_unique_tabline_labels(paths)
 end
 
+-- Tabs to keep visible on each side of the current tab before the tabline scrolls, like 'scrolloff'.
+local TABLINE_SCROLLOFF = 2
+
+-- First visible tab, kept between renders, so the tabline only scrolls when it must.
+local tabline_first = 1
+
+-- Cut a tab text to at most `width` columns and keep its padding, so the spacing stays even.
+-- Keep the start of the text if `keep_start`, else keep the end.
+local function cut_tab_text(text, width, keep_start)
+  local inner = text:sub(2, -2)
+  local n = vim.fn.strchars(inner)
+  while n > 0 and vim.fn.strdisplaywidth(inner) > width - 2 do
+    n = n - 1
+    inner = keep_start and vim.fn.strcharpart(inner, 0, n) or vim.fn.strcharpart(inner, vim.fn.strchars(inner) - n)
+  end
+  inner = vim.trim(inner)
+  if inner == '' then
+    return ''
+  end
+  return ' ' .. inner .. ' '
+end
+
 -- Tabline rendering function.
 function _G.my_tabline()
   local s = ''
@@ -548,14 +570,151 @@ function _G.my_tabline()
 
   local labels = get_tabline_labels(tabs)
 
+  local texts = {}
+  local widths = {}
+  local total = 0
+  local cur = 1
   for i, tab in ipairs(tabs) do
-    local hl = (tab == current) and '%#TabLineSel#' or '%#TabLine#'
+    texts[i] = ' ' .. i .. ' ' .. labels[i] .. ' '
+    widths[i] = vim.fn.strdisplaywidth(texts[i])
+    total = total + widths[i]
+    if tab == current then
+      cur = i
+    end
+  end
+
+  -- If the tabs do not fit, show a window of tabs between the '< ' and ' >' markers. Scroll it only
+  -- when the current tab comes nearer than TABLINE_SCROLLOFF tabs to an edge, and then only as far as necessary.
+  local first, last = 1, #tabs
+  if total > vim.o.columns then
+    -- Last tab that fits when the window starts at `from`.
+    local function fill_right(from)
+      local free = vim.o.columns - (from > 1 and 2 or 0)
+      local used, to = 0, from - 1
+      while to < #tabs and used + widths[to + 1] + (to + 1 < #tabs and 2 or 0) <= free do
+        to = to + 1
+        used = used + widths[to]
+      end
+      return math.max(to, from)
+    end
+
+    -- First tab that fits when the window ends at `to`.
+    local function fill_left(to)
+      local free = vim.o.columns - (to < #tabs and 2 or 0)
+      local used, from = 0, to + 1
+      while from > 1 and used + widths[from - 1] + (from - 1 > 1 and 2 or 0) <= free do
+        from = from - 1
+        used = used + widths[from]
+      end
+      return math.min(from, to)
+    end
+
+    first = math.min(tabline_first, #tabs)
+
+    -- Scroll left.
+    first = math.min(first, math.max(cur - TABLINE_SCROLLOFF, 1))
+
+    -- Scroll right.
+    local want_last = math.min(cur + TABLINE_SCROLLOFF, #tabs)
+    if fill_right(first) < want_last then
+      first = math.min(fill_left(want_last), cur)
+    end
+
+    -- Fill empty space at the end, for example after tabs close.
+    first = math.min(first, fill_left(#tabs))
+
+    last = fill_right(first)
+  end
+  tabline_first = first
+
+  -- Fill the free space next to the markers with the cut tabs before and after the window, so it is
+  -- clear that more tabs follow.
+  local left_text, right_text = '', ''
+  if first > 1 or last < #tabs then
+    local room = vim.o.columns - (first > 1 and 2 or 0) - (last < #tabs and 2 or 0)
+    for i = first, last do
+      room = room - widths[i]
+    end
+
+    -- Cut the tab before `f`, or the tab after `l`, to at most `width` columns.
+    local function cut_before(f, width)
+      return f > 1 and cut_tab_text(texts[f - 1], math.min(width, widths[f - 1] - 1), false) or ''
+    end
+
+    local function cut_after(l, width)
+      return l < #tabs and cut_tab_text(texts[l + 1], math.min(width, widths[l + 1] - 1), true) or ''
+    end
+
+    -- Split `free` columns between the cuts around the full tabs `f` to `l`. A cut needs 3 columns and
+    -- loses a column if it ends at a space, so try the splits from the middle outward and take the
+    -- first one that fills the columns.
+    local function split(f, l, free)
+      if f == 1 or l == #tabs then
+        local lt, rt = cut_before(f, free), cut_after(l, free)
+        return vim.fn.strdisplaywidth(lt) + vim.fn.strdisplaywidth(rt), lt, rt
+      end
+      local best, best_lt, best_rt = -1, '', ''
+      local half = math.floor(free / 2)
+      for d = 0, free do
+        for _, width in ipairs { half - d, half + d } do
+          if width >= 0 and width <= free then
+            local lt, rt = cut_before(f, width), cut_after(l, free - width)
+            local used = vim.fn.strdisplaywidth(lt) + vim.fn.strdisplaywidth(rt)
+            if used > best then
+              best, best_lt, best_rt = used, lt, rt
+            end
+          end
+        end
+        if best == free then
+          break
+        end
+      end
+      return best, best_lt, best_rt
+    end
+
+    local used
+    used, left_text, right_text = split(first, last, room)
+
+    -- If no split fills the room, also cut the last or the first full tab, if it is not the current
+    -- tab. If that does not fill the room either, up to 2 columns stay free at the end.
+    if used < room and first > 1 and last < #tabs then
+      for _, try in ipairs { { first, last - 1, last }, { first + 1, last, first } } do
+        local f, l, extra = try[1], try[2], try[3]
+        if extra ~= cur then
+          local u, lt, rt = split(f, l, room + widths[extra])
+          if u == room + widths[extra] then
+            first, last, left_text, right_text = f, l, lt, rt
+            break
+          end
+        end
+      end
+    end
+  end
+
+  if first > 1 then
+    s = s .. '%#TabLineFill#< '
+  end
+
+  if left_text ~= '' then
+    s = s .. '%#TabLine#%' .. (first - 1) .. 'T' .. left_text
+  end
+
+  for i = first, last do
+    local hl = (tabs[i] == current) and '%#TabLineSel#' or '%#TabLine#'
     s = s .. hl
     s = s .. '%' .. i .. 'T'
-    s = s .. ' ' .. i .. ' ' .. labels[i] .. ' '
+    s = s .. texts[i]
+  end
+
+  if right_text ~= '' then
+    s = s .. '%#TabLine#%' .. (last + 1) .. 'T' .. right_text
   end
 
   s = s .. '%#TabLineFill#%T'
+
+  if last < #tabs then
+    s = s .. ' >'
+  end
 
   return s
 end
