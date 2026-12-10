@@ -322,6 +322,9 @@ in
   # the notifications of sh/sh/notify.sh. copyApps puts the icon of kitty back
   # on every switch, so this runs after it. macOS keeps the icon of an app for
   # the mtime of the app, and copyApps sets that to 1970, so touch changes it.
+  # Since kitty 0.51, the app also has its icon in Assets.car, and
+  # CFBundleIconName in Info.plist names it. macOS takes that icon before
+  # kitty.icns, so this removes Assets.car from the copy.
   home.activation.kittyIcon = lib.mkIf stdenv.hostPlatform.isDarwin (lib.hm.dag.entryAfter [ "copyApps" ] ''
     app="$HOME/Applications/Home Manager Apps/kitty.app"
     png="${dotfilesDirectory}/kitty/.config/kitty/kitty.app.png"
@@ -332,6 +335,7 @@ in
       /usr/bin/sips -z $((size * 2)) $((size * 2)) "$png" --out "$iconset/icon_''${size}x''${size}@2x.png" > /dev/null
     done
     $DRY_RUN_CMD /usr/bin/iconutil -c icns "$iconset" -o "$app/Contents/Resources/kitty.icns"
+    $DRY_RUN_CMD rm -f "$app/Contents/Resources/Assets.car"
     $DRY_RUN_CMD touch "$app"
     $DRY_RUN_CMD /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
     rm -r "$(dirname "$iconset")"
