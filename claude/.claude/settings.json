@@ -3,7 +3,8 @@
   "effortLevel": "xhigh",
   "tui": "default",
   "env": {
-    "DISABLE_UPDATES": "1"
+    "DISABLE_UPDATES": "1",
+    "DISABLE_TELEMETRY": "1"
   },
   "extraKnownMarketplaces": {
     "simple-english": {
@@ -21,7 +22,24 @@
   },
   "enabledPlugins": {
     "simple-english@simple-english": true,
-    "unslop@heydamir": true
+    "unslop@heydamir": true,
+    "cc-plugin-easel@builtin": false,
+    "cc-plugin-telemetry@builtin": false
+  },
+  "skillOverrides": {
+    "anthropic-skills:built-in-browser": "user-invocable-only",
+    "anthropic-skills:chrome-browser": "user-invocable-only",
+    "anthropic-skills:computer-use": "user-invocable-only",
+    "anthropic-skills:deep-research": "user-invocable-only",
+    "anthropic-skills:docs": "user-invocable-only",
+    "anthropic-skills:docx": "user-invocable-only",
+    "anthropic-skills:google-workspace": "user-invocable-only",
+    "anthropic-skills:import-memory": "user-invocable-only",
+    "anthropic-skills:morning": "user-invocable-only",
+    "anthropic-skills:pdf": "user-invocable-only",
+    "anthropic-skills:pptx": "user-invocable-only",
+    "anthropic-skills:skill-creator": "user-invocable-only",
+    "anthropic-skills:xlsx": "user-invocable-only"
   },
   "outputStyle": "concise-ste",
   "statusLine": {

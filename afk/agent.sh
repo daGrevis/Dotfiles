@@ -568,11 +568,15 @@ run_agent() {
             #
             # No auto memory, because it goes away with the container.
             # notes.md is the memory of the task.
+            #
+            # No telemetry, as in the env of claude/.claude/settings.json,
+            # which the container does not read.
             set -- "$@" \
                 --env CLAUDE_CODE_TMPDIR=/tmp/claude-afk \
                 --env CLAUDE_CODE_OAUTH_TOKEN \
                 --env ENABLE_CLAUDEAI_MCP_SERVERS=false \
                 --env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
+                --env DISABLE_TELEMETRY=1 \
                 --env CLAUDE_CODE_EFFORT_LEVEL="$(setting "$dir" effort high)"
             secret=$token
             ;;
@@ -613,8 +617,12 @@ run_agent() {
         claude)
             # ANTHROPIC_MODEL too, because an org default model can beat
             # --model. See the Claude part of home.nix.
+            #
+            # --settings turns off the telemetry plugin, as the enabledPlugins
+            # of claude/.claude/settings.json do on the host.
             [ -n "$model" ] && set -- "$@" --env ANTHROPIC_MODEL="$model"
             set -- "$@" "afk:$tag" claude -p --permission-mode auto --output-format json \
+                --settings '{"enabledPlugins": {"cc-plugin-telemetry@builtin": false}}' \
                 --append-system-prompt "$(brief "$dir")"
             [ -n "$model" ] && set -- "$@" --model "$model"
             for _add_dir in $_add_dirs; do
