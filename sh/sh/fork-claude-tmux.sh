@@ -29,5 +29,14 @@ esac
 # new-window takes a window and not a pane, and says "can't specify pane here".
 window=$(tmux display-message -p -t "$pane" '#{window_id}')
 cwd=$(tmux display-message -p -t "$pane" '#{pane_current_path}')
+
+# claude writes the transcript of a session with its first prompt, and before
+# that --resume says "No conversation found with session ID". There is nothing
+# to fork then, so M-t opens a plain window, like in a pane without claude.
+if ! ls "$HOME"/.claude/projects/*/"$session_id.jsonl" > /dev/null 2>&1; then
+    tmux new-window -a -t "$window" -c "$cwd"
+    exit 0
+fi
+
 new_pane=$(tmux new-window -a -t "$window" -c "$cwd" -P -F '#{pane_id}') || exit 1
 tmux send-keys -t "$new_pane" " claude --resume $session_id --fork-session" Enter
