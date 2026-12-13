@@ -39,4 +39,10 @@ if ! ls "$HOME"/.claude/projects/*/"$session_id.jsonl" > /dev/null 2>&1; then
 fi
 
 new_pane=$(tmux new-window -a -t "$window" -c "$cwd" -P -F '#{pane_id}') || exit 1
-tmux send-keys -t "$new_pane" " claude --resume $session_id --fork-session" Enter
+cmd=" claude --resume $session_id --fork-session"
+# claude.sh starts claude in a temporary directory in claude-home when it
+# starts in ~, so the shell goes back to ~ when the fork quits.
+case $cwd in
+    */claude-home-"$(id -u)"/*) cmd="$cmd; cd ~" ;;
+esac
+tmux send-keys -t "$new_pane" "$cmd" Enter
