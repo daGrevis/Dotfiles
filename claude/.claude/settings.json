@@ -124,6 +124,17 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/sh/view-images.sh --close"
+          }
+        ]
+      }
     ]
   }
 }
