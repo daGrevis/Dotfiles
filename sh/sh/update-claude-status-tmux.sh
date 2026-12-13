@@ -61,7 +61,6 @@ if [ "$(printf '%s' "$status" | jq -r '.hook_event_name // empty' 2> /dev/null)"
             tmux set-option -pu $pane_target @claude_cache_expiry 2> /dev/null
             # shellcheck disable=SC2086 # See pane_target.
             tmux set-option -pu $pane_target @claude_cache 2> /dev/null
-            tmux refresh-client -S 2> /dev/null
             ;;
     esac
     exit 0
@@ -132,7 +131,8 @@ limits=$(printf '%s' "$status" |
         else empty end' 2> /dev/null)
 
 # The status line redraws many times per answer, so tmux only hears about a
-# value that changed. Returns 0 when it did.
+# value that changed. set-option redraws the status bar. See @part_name in
+# .tmux.conf for why this does not run refresh-client.
 # shellcheck disable=SC2086 # See pane_target.
 update() {
     [ "$2" = "$(tmux show-options -pqv $pane_target "$1" 2> /dev/null)" ] && return 1
@@ -150,11 +150,10 @@ update_limit() {
     tmux set-option -g "$1" "$2" 2> /dev/null
 }
 
-changed=""
-update @claude_model "$model" && changed=1
-update @claude_effort "$effort" && changed=1
-update @claude_context "$context" && changed=1
-update @claude_cache_expiry "$cache_expiry" && changed=1
+update @claude_model "$model"
+update @claude_effort "$effort"
+update @claude_context "$context"
+update @claude_cache_expiry "$cache_expiry"
 if [ -n "$limits" ]; then
     {
         read -r five_hour_percentage
@@ -166,10 +165,9 @@ $limits
 EOF
     # The same text that claude-usage.sh prints, so that the hooks and this do
     # not draw the limits in two ways.
-    update_limit @claude_usage_5h "5h $("$HOME/sh/bar.sh" --tmux "$five_hour_percentage") $five_hour_reset" && changed=1
-    update_limit @claude_usage_7d "7d $("$HOME/sh/bar.sh" --tmux "$seven_day_percentage") $seven_day_reset" && changed=1
+    update_limit @claude_usage_5h "5h $("$HOME/sh/bar.sh" --tmux "$five_hour_percentage") $five_hour_reset"
+    update_limit @claude_usage_7d "7d $("$HOME/sh/bar.sh" --tmux "$seven_day_percentage") $seven_day_reset"
 fi
-[ -n "$changed" ] && tmux refresh-client -S 2> /dev/null
 
 # Claude draws its own status line from what a statusLine command prints, so
 # this one prints nothing and never fails.

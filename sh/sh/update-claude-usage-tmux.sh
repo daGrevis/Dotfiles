@@ -21,6 +21,9 @@
 
 # Returns 1 when the request did not go through and the status bar has nothing
 # to show, which is the one case that is worth another try.
+#
+# set-option redraws the status bar. See @part_name in .tmux.conf for why this
+# does not run refresh-client.
 update() {
     usage=$("$HOME/sh/claude-usage.sh" --tmux)
     status=$?
@@ -34,7 +37,6 @@ update() {
             tmux set-option -gu @claude_usage_7d 2> /dev/null
             ;;
     esac
-    tmux refresh-client -S 2> /dev/null
     [ "$status" = 2 ] && [ -z "$(tmux show-options -gqv @claude_usage_5h 2> /dev/null)" ] && return 1
     return 0
 }

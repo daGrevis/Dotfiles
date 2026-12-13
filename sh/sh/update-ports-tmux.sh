@@ -10,13 +10,10 @@
 # is the process of a pane.
 #
 # Meant for a #() in .tmux.conf, which tmux runs every status-interval while a
-# client shows the status bar. Takes that client, to redraw its status bar when
-# a window changed.
+# client shows the status bar.
 #
 # Prints nothing, because .tmux.conf draws the option and not the output. See
 # @job_ports there.
-
-client=$1
 
 windows=$(
     {
@@ -41,8 +38,9 @@ windows=$(
 )
 
 # tmux runs this every few seconds, and the ports rarely change, so tmux only
-# hears about a window that changed.
-changed=""
+# hears about a window that changed. set-option redraws the status bar. See
+# @part_name in .tmux.conf for why this does not run refresh-client.
+#
 # A window in more than one session shows up once for each.
 for line in $(tmux list-windows -a -F '#{window_id}:#{@ports}' 2> /dev/null | sort -u); do
     id=${line%%:*}
@@ -54,8 +52,6 @@ for line in $(tmux list-windows -a -F '#{window_id}:#{@ports}' 2> /dev/null | so
         [ -z "$ports" ] && continue
         tmux set-option -wu -t "$id" @ports 2> /dev/null
     fi
-    changed=1
 done
-[ -n "$changed" ] && tmux refresh-client -S -t "$client" 2> /dev/null
 
 exit 0

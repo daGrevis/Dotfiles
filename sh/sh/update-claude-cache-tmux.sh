@@ -22,18 +22,17 @@
 # runs whether anybody looks or not. Claude's hooks do not know what is on the
 # screen.
 #
-# Takes the client that shows the pane, the pane, and what
-# update-claude-status-tmux.sh put into @claude_cache_expiry: when the cache
-# runs out, as epoch seconds, and its TTL in seconds. Without those two, unsets
-# @claude_cache, so that the status bar leaves the part out.
+# Takes the pane, and what update-claude-status-tmux.sh put into
+# @claude_cache_expiry: when the cache runs out, as epoch seconds, and its TTL
+# in seconds. Without those two, unsets @claude_cache, so that the status bar
+# leaves the part out.
 #
 # Prints nothing, because .tmux.conf draws the option and not the output. See
 # @job_claude_cache there.
 
-client=$1
-pane=$2
-expires_at=$3
-ttl=$4
+pane=$1
+expires_at=$2
+ttl=$3
 
 # Rounded down, so that 100 only shows once the cache is gone.
 cache=""
@@ -47,11 +46,12 @@ fi
 # tmux runs this every few seconds, and the bar moves by one only every 36
 # seconds of a 1h TTL, so tmux only hears about a bar that changed.
 [ "$cache" = "$(tmux show-options -pqv -t "$pane" @claude_cache 2> /dev/null)" ] && exit 0
+# set-option redraws the status bar. See @part_name in .tmux.conf for why this
+# does not run refresh-client.
 if [ -n "$cache" ]; then
     tmux set-option -p -t "$pane" @claude_cache "$cache" 2> /dev/null
 else
     tmux set-option -pu -t "$pane" @claude_cache 2> /dev/null
 fi
-tmux refresh-client -S -t "$client" 2> /dev/null
 
 exit 0
