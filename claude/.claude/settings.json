@@ -26,7 +26,10 @@
     "cc-plugin-easel@builtin": false,
     "cc-plugin-telemetry@builtin": false
   },
+  "disableArtifact": true,
+  "disableWorkflows": true,
   "skillOverrides": {
+    "dataviz": "off",
     "anthropic-skills:built-in-browser": "user-invocable-only",
     "anthropic-skills:chrome-browser": "user-invocable-only",
     "anthropic-skills:computer-use": "user-invocable-only",
