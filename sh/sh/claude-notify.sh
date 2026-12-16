@@ -20,6 +20,7 @@ sid=$(echo "$input" | jq -r '.session_id // empty')
 
 start_file="/tmp/.claude-prompt-start-${sid:-default}"
 pause_file="/tmp/.claude-prompt-pause-${sid:-default}"
+agent_tasks_file="/tmp/.claude-agent-tasks-${sid:-default}"
 
 # Subagent/Task completions fire the same Stop hook, just with
 # hook_event_name rewritten to SubagentStop — skip so only the top-level
@@ -33,6 +34,13 @@ fi
 # (AskUserQuestion/ExitPlanMode) completing. Mid-turn tools with no pause pending
 # don't match, so they don't reset the clock.
 if [ "$event" = "PostToolUse" ]; then
+  # A background shell that a subagent starts shows in background_tasks of the
+  # Stop input like one of the main agent, with no owner. Record its id, so
+  # that the Stop below waits for it (the subagent resumes when it ends) but
+  # not for a dev server of the main agent.
+  task=$(echo "$input" | jq -r 'select((.agent_id // "") != "") | .tool_response.backgroundTaskId? // empty')
+  [ -n "$task" ] && echo "$task" >> "$agent_tasks_file"
+
   tool=$(echo "$input" | jq -r '.tool_name // empty')
   if [ -f "$pause_file" ] || [ "$tool" = "AskUserQuestion" ] || [ "$tool" = "ExitPlanMode" ]; then
     date +%s > "$start_file"
@@ -92,6 +100,15 @@ else
   # guard above does not catch them, because the top-level agent is what stops.
   # UserPromptSubmit writes the start file and the previous Stop removed it, so
   # a missing start file means no prompt is outstanding. Stay silent.
+  #
+  # Background agents still run: the turn that started them ended, the work did
+  # not. Stay silent and keep the start file, so that the Stop after the last
+  # report notifies with the full duration.
+  if echo "$input" | jq -e --arg ids "$(cat "$agent_tasks_file" 2>/dev/null)" \
+    '(.background_tasks // []) | any(.type == "subagent" or .type == "workflow" or (.id as $id | $ids | split("\n") | index($id)))' > /dev/null; then
+    exit 0
+  fi
+  rm -f "$agent_tasks_file"
   [ -f "$start_file" ] || exit 0
 
   # Clean up the start and pause files.

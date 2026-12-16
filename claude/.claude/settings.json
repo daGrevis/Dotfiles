@@ -83,7 +83,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "input=$(cat); sid=$(echo \"$input\" | jq -r '.session_id // empty'); date +%s > /tmp/.claude-prompt-start-${sid:-default}; rm -f /tmp/.claude-prompt-pause-${sid:-default}"
+            "command": "input=$(cat); printf '%s' \"$input\" | jq -e '.prompt // \"\" | test(\"^<(task-notification|agent-message)\")' > /dev/null && exit 0; sid=$(printf '%s' \"$input\" | jq -r '.session_id // empty'); date +%s > /tmp/.claude-prompt-start-${sid:-default}; rm -f /tmp/.claude-prompt-pause-${sid:-default}"
           },
           {
             "type": "command",
