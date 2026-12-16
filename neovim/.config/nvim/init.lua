@@ -308,13 +308,129 @@ vim.keymap.set('n', '""', '"0')
 -- Join lines with <Leader>j.
 vim.keymap.set({ 'n', 'v' }, '<leader>j', ':join<cr>')
 
+-- Treat an image like many lines too: j, k, <C-d> and <C-u> scroll through it one screen line at a
+-- time. snacks.nvim draws an image as virtual lines, and the cursor cannot be on a virtual line, so
+-- while the view is in an image, the window gets 'scrolloff' 0 and the cursor stays on a text line
+-- next to the image. Without that, 'scrolloff' makes the view jump over the image.
+
+-- Screen lines above the window, virtual lines included.
+local function rows_above_window(view)
+  return vim.api.nvim_win_text_height(0, { end_row = view.topline - 1, end_vcol = 0 }).all - view.topfill
+end
+
+-- Virtual lines between line lnum - 1 and line lnum.
+local function virtual_lines_above(lnum)
+  if lnum < 1 or lnum > vim.fn.line '$' then
+    return 0
+  end
+  return vim.api.nvim_win_text_height(0, { start_row = lnum - 1, end_row = lnum - 1 }).fill
+end
+
+local function begin_image_scroll()
+  vim.wo.scrolloff = 0
+  vim.w.image_scroll_cursor = vim.api.nvim_win_get_cursor(0)
+end
+
+local function end_image_scroll()
+  vim.wo.scrolloff = -1
+  vim.w.image_scroll_cursor = nil
+end
+
+-- Any other motion ends the image scroll, and the global 'scrolloff' applies again.
+vim.api.nvim_create_autocmd('CursorMoved', {
+  callback = function()
+    local pos = vim.w.image_scroll_cursor
+    if pos and not vim.deep_equal(pos, vim.api.nvim_win_get_cursor(0)) then
+      end_image_scroll()
+    end
+  end,
+})
+
 -- Treat a wrapped-line like many lines when navigating with j and k.
+local function step(down)
+  if vim.v.count > 0 then
+    vim.cmd('normal! ' .. vim.v.count .. (down and 'j' or 'k'))
+    return
+  end
+  local key = down and 'gj' or 'gk'
+  local lnum = vim.fn.line '.'
+  if vim.wo.diff or (not vim.w.image_scroll_cursor and virtual_lines_above(down and lnum + 1 or lnum) == 0) then
+    vim.cmd('normal! ' .. key)
+    return
+  end
+  -- Move, and keep the move if the view scrolled at most one screen line.
+  local view = vim.fn.winsaveview()
+  end_image_scroll()
+  vim.cmd('normal! ' .. key)
+  if math.abs(rows_above_window(vim.fn.winsaveview()) - rows_above_window(view)) <= 1 then
+    return
+  end
+  -- Else go back, and scroll one screen line into the image.
+  vim.wo.scrolloff = 0
+  vim.fn.winrestview(view)
+  vim.cmd('normal! ' .. (down and '\5' or '\25'))
+  -- <C-y> can move the cursor off a line with virtual lines above it, even if the line is still in
+  -- the window.
+  if vim.fn.line '.' ~= view.lnum and view.lnum >= vim.fn.line 'w0' and view.lnum <= vim.fn.line 'w$' then
+    vim.fn.winrestview { lnum = view.lnum, col = view.col, coladd = view.coladd, curswant = view.curswant }
+  end
+  begin_image_scroll()
+end
 vim.keymap.set('n', 'j', function()
-  return vim.v.count > 0 and 'j' or 'gj'
-end, { expr = true })
+  step(true)
+end)
 vim.keymap.set('n', 'k', function()
-  return vim.v.count > 0 and 'k' or 'gk'
-end, { expr = true })
+  step(false)
+end)
+
+local function half_page(down)
+  local key = down and '\4' or '\21'
+  if vim.v.count > 0 then
+    vim.wo.scroll = vim.v.count
+  end
+  -- Without an image in or near the window, scroll smoothly. The terminal cannot redraw an image fast
+  -- enough for the animation.
+  local first = math.max(vim.fn.line 'w0' - 2 - vim.wo.scroll, 0)
+  local last = math.min(vim.fn.line 'w$' + vim.wo.scroll, vim.fn.line '$') - 1
+  if vim.wo.diff or #vim.api.nvim_buf_get_extmarks(0, -1, { first, 0 }, { last, -1 }, { type = 'virt_lines', limit = 1 }) == 0 then
+    require('neoscroll')[down and 'ctrl_d' or 'ctrl_u'] { duration = 250 }
+    return
+  end
+  local top = rows_above_window(vim.fn.winsaveview())
+  local rows = down and vim.api.nvim_win_text_height(0, {}).all - top - vim.api.nvim_win_get_height(0) or top
+  rows = math.min(vim.wo.scroll, rows)
+  -- At the end of the buffer, the built-in key moves the cursor.
+  if rows <= 0 then
+    vim.cmd('normal! ' .. key)
+    return
+  end
+  -- Keep the cursor on its window row, in the rows that the global 'scrolloff' allows.
+  local height = vim.api.nvim_win_get_height(0)
+  local so = math.min(vim.go.scrolloff, math.floor((height - 1) / 2))
+  local row = math.max(so + 1, math.min(vim.fn.winline(), height - so))
+  vim.wo.scrolloff = 0
+  vim.cmd('normal! ' .. rows .. (down and '\5' or '\25'))
+  -- If that row is in an image, use the nearest text line.
+  local winrow = vim.fn.win_screenpos(0)[1]
+  local target, distance = vim.fn.line '.', math.huge
+  for l = vim.fn.line 'w0', vim.fn.line 'w$' do
+    local d = math.abs(vim.fn.screenpos(0, l, 1).row - winrow + 1 - row)
+    if d < distance then
+      target, distance = l, d
+    end
+  end
+  local lnum = vim.fn.line '.'
+  if target ~= lnum then
+    vim.cmd('normal! ' .. math.abs(target - lnum) .. (target > lnum and 'j' or 'k'))
+  end
+  begin_image_scroll()
+end
+vim.keymap.set('n', '<C-d>', function()
+  half_page(true)
+end)
+vim.keymap.set('n', '<C-u>', function()
+  half_page(false)
+end)
 
 -- Switch to adjacent tab with J or K.
 vim.keymap.set('n', 'J', 'gt')
@@ -1787,6 +1903,8 @@ require('lazy').setup {
     opts = {
       duration_multiplier = 2 / 3,
       easing = 'cubic',
+      -- The defaults without <C-u> and <C-d>, which skip the animation near an image (see half_page).
+      mappings = { '<C-b>', '<C-f>', '<C-y>', '<C-e>', 'zt', 'zz', 'zb' },
     },
   },
 
