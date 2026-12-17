@@ -80,6 +80,24 @@ systemd.user.services.earlyoom = {
     };
   };
 
+  # VBoxDRMClient gives each size of the host window to the kernel only. A
+  # desktop environment then sets that size in X, but awesome does not. Without
+  # this service, the guest keeps the size that it had when X started.
+  systemd.user.services.virtualbox-fit = {
+    wantedBy = [ "graphical-session.target" ];
+    partOf = [ "graphical-session.target" ];
+
+    path = [ pkgs.xrandr config.systemd.package ];
+
+    # udevadm prints header lines when it starts to listen, so the first xrandr
+    # runs then and sets a size that came before the service started.
+    script = ''
+      udevadm monitor --udev --subsystem-match=drm | while read -r _; do
+        xrandr --output Virtual-1 --auto || true
+      done
+    '';
+  };
+
   services = {
     openssh = {
       enable = true;
