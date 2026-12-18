@@ -189,6 +189,8 @@ alias generate-password=~/sh/generate-password.sh
 
 alias is-over-ssh=~/sh/is-over-ssh.sh
 
+alias toggle-sleep=~/sh/toggle-sleep.sh
+
 alias view-images=~/sh/view-images.sh
 
 if [ -z "$TMUX" ]; then
