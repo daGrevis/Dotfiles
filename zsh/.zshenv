@@ -36,6 +36,7 @@ source ~/sh/git.sh
 source ~/sh/docker.sh
 source ~/sh/pass.sh
 source ~/sh/mux.sh
+source ~/sh/iot.sh
 
 export RIPGREP_CONFIG_PATH=~/.ripgreprc
 
