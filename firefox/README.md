@@ -2,25 +2,22 @@
 
 ## About
 
-Web browser. This file records my theme, my add-ons and how I apply my prefs.
-
-## Theme
-
-[Dark space - The best dynamic theme](https://addons.mozilla.org/en-US/firefox/addon/nicothin-space/)
+Web browser. This file tells how I install my add-ons and apply my prefs.
 
 ## Add-ons
 
-- [Consent-O-Matic](https://addons.mozilla.org/en-US/firefox/addon/consent-o-matic/)
-- [Dark Reader](https://addons.mozilla.org/en-US/firefox/addon/darkreader/)
-- [Don't Fuck With Paste](https://addons.mozilla.org/en-US/firefox/addon/don-t-fuck-with-paste/)
-- [Firefox Multi-Account Containers](https://addons.mozilla.org/en-US/firefox/addon/multi-account-containers/)
-- [Pinboard WebExtension](https://addons.mozilla.org/en-US/firefox/addon/pinboard-webextension/)
-- [Preact Developer Tools](https://addons.mozilla.org/en-US/firefox/addon/preact-devtools/)
-- [React Developer Tools](https://addons.mozilla.org/en-US/firefox/addon/react-devtools/)
-- [Simple Translate](https://addons.mozilla.org/en-US/firefox/addon/simple-translate/)
-- [Tridactyl](https://addons.mozilla.org/en-US/firefox/addon/tridactyl-vim/)
-- [uBlock Origin](https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/)
-- [Violentmonkey](https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/)
+`home.nix` contains the list of my add-ons, with the theme. On Linux, a policy
+in the Firefox package of `home.nix` installs them from addons.mozilla.org at
+the next start of Firefox. Firefox enables the theme when it installs it.
+
+The policy only installs an add-on that is not in the profile. If you remove
+an add-on from the list, Firefox keeps it. Remove it in `about:addons`.
+
+On macOS, nix does not install Firefox. Install each add-on from the link
+above it in the list.
+
+The package also contains the native messenger of Tridactyl. Tridactyl reads
+`~/.tridactylrc` through it.
 
 ## Prefs
 

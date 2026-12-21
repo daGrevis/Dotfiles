@@ -66,6 +66,55 @@ let
         ++ map (profile: profile.Path) (lib.filter (profile: (profile.Default or null) == "1") (sections "Profile"));
     in
       if root == null || paths == [ ] then null else "${root}/${lib.head paths}";
+  # Firefox installs each add-on of this policy from addons.mozilla.org one time,
+  # at the first start of a profile without it. Then Firefox updates the add-on
+  # as usual. Firefox enables the theme when it installs it. The key is the ID of
+  # the add-on, and the value is its name in the URL of its page.
+  firefox = pkgs.firefox.override {
+    extraPolicies.ExtensionSettings = lib.mapAttrs (id: slug: {
+      install_url = "https://addons.mozilla.org/firefox/downloads/latest/${slug}/latest.xpi";
+      installation_mode = "normal_installed";
+    }) {
+      # Dark space
+      # https://addons.mozilla.org/en-US/firefox/addon/nicothin-space/
+      "{22b0eca1-8c02-4c0d-a5d7-6604ddd9836e}" = "nicothin-space";
+      # Consent-O-Matic
+      # https://addons.mozilla.org/en-US/firefox/addon/consent-o-matic/
+      "gdpr@cavi.au.dk" = "consent-o-matic";
+      # Dark Reader
+      # https://addons.mozilla.org/en-US/firefox/addon/darkreader/
+      "addon@darkreader.org" = "darkreader";
+      # Don't Fuck With Paste
+      # https://addons.mozilla.org/en-US/firefox/addon/don-t-fuck-with-paste/
+      "DontFuckWithPaste@raim.ist" = "don-t-fuck-with-paste";
+      # Firefox Multi-Account Containers
+      # https://addons.mozilla.org/en-US/firefox/addon/multi-account-containers/
+      "@testpilot-containers" = "multi-account-containers";
+      # Pinboard WebExtension
+      # https://addons.mozilla.org/en-US/firefox/addon/pinboard-webextension/
+      "pinboard-webextension@helloworld.ro" = "pinboard-webextension";
+      # Preact Developer Tools
+      # https://addons.mozilla.org/en-US/firefox/addon/preact-devtools/
+      "devtools@marvinh.dev" = "preact-devtools";
+      # React Developer Tools
+      # https://addons.mozilla.org/en-US/firefox/addon/react-devtools/
+      "@react-devtools" = "react-devtools";
+      # Simple Translate
+      # https://addons.mozilla.org/en-US/firefox/addon/simple-translate/
+      "simple-translate@sienori" = "simple-translate";
+      # Tridactyl
+      # https://addons.mozilla.org/en-US/firefox/addon/tridactyl-vim/
+      "tridactyl.vim@cmcaine.co.uk" = "tridactyl-vim";
+      # uBlock Origin
+      # https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/
+      "uBlock0@raymondhill.net" = "ublock-origin";
+      # Violentmonkey
+      # https://addons.mozilla.org/en-US/firefox/addon/violentmonkey/
+      "{aecec67f-0d10-4fa7-b7c7-609a2db280cf}" = "violentmonkey";
+    };
+    # Tridactyl reads ~/.tridactylrc through its native messenger.
+    nativeMessagingHosts = [ pkgs.tridactyl-native ];
+  };
   # Makes every kitty read its config again, which kitty does not do by itself.
   # kitty reads it again on SIGUSR1. "pkill kitty" finds
   # no kitty, because the process has the name of the nix wrapper,
@@ -175,6 +224,8 @@ in
     ngrok
   ] ++ lib.optionals stdenv.hostPlatform.isLinux [
     xdotool
+    # On macOS, Firefox comes from outside of nix.
+    firefox
   ];
 
   # }}}
@@ -369,8 +420,9 @@ in
 
   # {{{ Firefox
 
-  # NOTE: nix does not install Firefox. The profile directory name is random and
-  # different on each machine, so the name of this entry is not its target.
+  # NOTE: nix installs Firefox only on Linux (see home.packages). The profile
+  # directory name is random and different on each machine, so the name of this
+  # entry is not its target.
   # user.js is symlinked out of the store, so that a change applies at the next
   # start of Firefox without a rebuild.
   home.file."firefox-user.js" = (lib.mkIf (firefoxProfile != null) {
