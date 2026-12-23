@@ -17,7 +17,7 @@
 # With --tmux, the bars come out in tmux style sequences, for the status bar.
 # See bar.sh.
 #
-# With --raw, the JSON of the endpoint comes out as it is, for afk, which does
+# With --raw, the JSON of the endpoint comes out as it is, for sbox, which does
 # its own calculations with the numbers. The exit codes are the same.
 
 tmux_styles=false

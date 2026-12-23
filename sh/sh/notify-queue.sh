@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # A queue of desktop notifications, for programs that cannot show one
-# themselves, for example an afk task in its container.
+# themselves, for example an agent in a container of sbox.
 #
 #     notify-queue.sh add <title> <message> [url]    queues a notification
 #     notify-queue.sh send                           shows each queued
@@ -14,9 +14,9 @@
 # its notifications would go to a directory that nobody reads.
 #
 # A container gets this script and the queue as mounts, and calls add with
-# NOTIFY_QUEUE set to the path of the queue. For an afk task:
+# NOTIFY_QUEUE set to the path of the queue. For sbox:
 #
-#     mounts: ~/Dotfiles/sh/sh/notify-queue.sh:ro ~/.local/state/notify-queue:rw
+#     --mount ~/Dotfiles/sh/sh/notify-queue.sh:ro --mount ~/.local/state/notify-queue:rw
 #
 # Not ~/sh/notify-queue.sh, because it links into /nix/store, and Docker
 # Desktop does not share /nix/store.

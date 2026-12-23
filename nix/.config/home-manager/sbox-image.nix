@@ -1,5 +1,5 @@
-# The image that each run of an afk task in the claude or codex mode uses. It is
-# a Linux image, also on macOS, where Docker Desktop runs it. See afk.nix.
+# The image that each run of sbox uses. It is
+# a Linux image, also on macOS, where Docker Desktop runs it. See sbox.nix.
 { lib
 , stdenv
 , dockerTools
@@ -30,7 +30,7 @@
 , claude-code
 , codex
 , username
-# Each run is you inside the container, so that the files in the task
+# Each run is you inside the container, so that the files in the working
 # directory belong to you. The Nix store of the image also belongs to you, so
 # that nix-shell can add paths to it. These must be the numbers of `id -u` and
 # `id -g`.
@@ -49,7 +49,7 @@ let
   # The Nix database of the image registers only the closure of contents. This
   # file puts the nixpkgs of NIX_PATH and the time zones in that closure,
   # without links to their files in the root of the image.
-  references = writeTextDir "etc/afk-references" ''
+  references = writeTextDir "etc/sbox-references" ''
     ${path}
     ${tzdata}
   '';
@@ -60,8 +60,8 @@ let
   # current model needs. codex finds the host next to its executable, and rg in
   # the PATH. The main program keeps the paths of the voice runtime in a string
   # for its app-server daemon, which a run does not use. With that closure,
-  # codex is 1.1 GB, so remove-references-to removes the paths. See run_agent
-  # in afk/agent.sh.
+  # codex is 1.1 GB, so remove-references-to removes the paths. See run
+  # in sh/sh/sbox.sh.
   voice = map lib.getLib [ gst_all_1.gstreamer gst_all_1.gst-plugins-base gst_all_1.gst-plugins-good ];
   codex-bin = runCommand "codex-${codex.version}" {
     nativeBuildInputs = [ removeReferencesTo ];
@@ -73,7 +73,7 @@ let
   '';
 in
 dockerTools.streamLayeredImage {
-  name = "afk";
+  name = "sbox";
   tag = "latest";
   contents = [
     claude-code

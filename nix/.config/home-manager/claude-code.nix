@@ -12,7 +12,7 @@ let
       platform = "linux-x64";
       hash = "sha256-1hcflKACIjc7nX7pO1wFLx2Jd2wLVJ5V4oZiahxDDFY=";
     };
-    # For the afk image on macOS, see afk.nix.
+    # For the sbox image on macOS, see sbox.nix.
     aarch64-linux = {
       platform = "linux-arm64";
       hash = "sha256-HhiDG6aVEgyjzLB92z45UJfVySxKSQKVnSL1jInosUc=";

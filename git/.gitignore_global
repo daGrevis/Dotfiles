@@ -6,4 +6,5 @@ node_modules/
 pyvenv.cfg
 .claude/settings.local.json
 handoff-*.md
+epic-*.md
 pr-*.md

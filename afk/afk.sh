@@ -1,7 +1,8 @@
 #!/bin/sh
 
-# Runs scheduled tasks while you are away: your scripts, or claude or codex in
-# a container. README.md next to this script tells how to use it.
+# Runs scheduled tasks while you are away: the script prompt.sh of each task.
+# A script can call sbox, which runs claude or codex in a container. README.md
+# next to this script tells how to use it.
 #
 #     afk status         shows each task, and runs nothing
 #     afk tick           starts each due task. The timer starts this every
@@ -10,27 +11,83 @@
 #     afk stop <task>    stops the active run of a task
 #
 # The afk command of afk.nix starts this script. It sets PATH to the tools that
-# the script needs, and AFK_IMAGE to the image of the agent modes. AFK_DIR
-# gives a different root directory, for tests.
-#
-# This file has the shell mode, which runs prompt.sh of a task. agent.sh has
-# the agent modes, claude and codex.
+# the script needs. AFK_DIR gives a different root directory, for tests.
 
 root=${AFK_DIR:-$HOME/afk}
 now=$(date +%s)
+brief_template=$(dirname "$0")/brief.md
+
+# The time zone of the host, for the brief, for example Europe/Riga.
+timezone=$(readlink -f /etc/localtime | sed 's|.*/zoneinfo/||')
 
 . "$(dirname "$0")/lib.sh"
-. "$(dirname "$0")/agent.sh"
 
 usage() {
-    sed -n '6,10s/^# \{0,1\}//p' "$0" >&2
+    sed -n '7,11s/^# \{0,1\}//p' "$0" >&2
     exit 1
 }
 
 # Succeeds when a run of the task is active. Each run holds the lock of its
-# task, also in the agent modes.
+# task.
 running() {
     [ -f "$1/.afk/lock" ] && ! flock -n "$1/.afk/lock" true
+}
+
+# Commits all changes of a task, except .afk, which changes at each tick. The
+# commit is not signed and runs no hooks, because it is the tool and not you.
+# The runner never amends, resets, rebases or pushes. Each run adds one commit
+# for the edits of the user before it, for example an answer under
+# "## Response", and one commit for the run.
+commit() {
+    git -C "$1" add -A -- . ':(exclude).afk' > /dev/null 2>&1
+    git -C "$1" -c user.name=afk -c user.email=afk@localhost -c commit.gpgsign=false \
+        commit -q --no-verify -m "$2" > /dev/null 2>&1
+}
+
+# Writes the brief of a run to .afk/brief.md: brief.md next to this script,
+# with each {{name}} in it replaced by the value of name. A script gives it to
+# sbox with --system. The arguments are the task directory and the files that
+# the user changed since the last run.
+write_brief() {
+    _last=$(awk '$3 == "end" { line = $0 } END { print line }' "$1/.afk/log" 2> /dev/null)
+    if [ -n "$_last" ]; then
+        _last="The last run ended at $(echo "$_last" | awk '{ print $1 " " $2 }') with the result: $(echo "$_last" | cut -c 24-)."
+    else
+        _last="This is the first run of the task."
+    fi
+    _next=$(next_time "$(setting "$1" schedule "")" "$(date +%s)")
+    _next=${_next:+$(clock "$_next")}
+    # Each run reads all of notes.md, so it must not grow with each run. The
+    # git history keeps the old text.
+    _limit=1500
+    _words=$(cat "$1/notes.md" 2> /dev/null | wc -w)
+    _notes="notes.md has $_words words, and the limit is $_limit."
+    [ "$_words" -gt "$_limit" ] && _notes="$_notes Make it shorter before other work, as rules 4 and 5 say."
+    if [ -n "$2" ]; then
+        _edits="Since the last run, the user changed these files: $2."
+    else
+        _edits="Since the last run, the user changed no files."
+    fi
+    # The values go to awk in the environment, because awk -v changes each
+    # backslash in a value.
+    task=$(basename "$1") \
+        now=$(date '+%A %Y-%m-%d %H:%M') \
+        timezone=$timezone \
+        last=$_last \
+        next="${_next:-an unknown time}" \
+        edits=$_edits \
+        notes=$_notes \
+        dir=$1 \
+        limit=$_limit \
+        awk '{
+            line = $0
+            out = ""
+            while (match(line, /\{\{[a-z_]+\}\}/)) {
+                out = out substr(line, 1, RSTART - 1) ENVIRON[substr(line, RSTART + 2, RLENGTH - 4)]
+                line = substr(line, RSTART + RLENGTH)
+            }
+            print out line
+        }' "$brief_template" > "$1/.afk/brief.md"
 }
 
 # Runs prompt.sh of a task with its timeout, and logs the result. The arguments
@@ -47,33 +104,77 @@ run_task() {
     fi
     # A run that stopped before its end line, for example at a shutdown. The
     # last run or end line, because a tick during the run can write a skip line
-    # after it.
-    if [ "$(awk '$3 == "run" || $3 == "end" { last = $3 } END { print last }' "$dir/.afk/log" 2> /dev/null)" = run ]; then
+    # after it. Its changes get their own commit, so that the brief does not
+    # tell them as edits of the user.
+    _last=$(awk '$3 == "run" || $3 == "end" { last = $3; time = $1 " " $2 } END { print last " " time }' "$dir/.afk/log" 2> /dev/null)
+    if [ "${_last%% *}" = run ]; then
         log "$dir" end interrupted
+        [ -d "$dir/.git" ] && commit "$dir" "Run ${_last#* }: interrupted"
     fi
 
     start=$(date +%s)
+    previous=$(cat "$dir/.afk/last-run" 2> /dev/null)
     echo "$start" > "$dir/.afk/last-run"
+    # Each task is a git repository, so that the history keeps each edit of the
+    # user and each change of a run. The first run makes it. The exclude keeps
+    # .afk out of git status and out of the commits of the user.
+    if [ ! -d "$dir/.git" ]; then
+        git -C "$dir" init -q > /dev/null 2>&1 &&
+            mkdir -p "$dir/.git/info" && echo /.afk/ >> "$dir/.git/info/exclude"
+    fi
+    # The run can remove the answers in notes.md after it reads them, so the
+    # history must have them first. The brief names the files of all commits
+    # after the last commit of a run, so that the run finds the new answers.
+    # A run that changes no files makes no commit, for example a skip or a run
+    # with no agent. Thus its edits go to the brief of the next run again.
+    edits=
+    if [ -d "$dir/.git" ]; then
+        commit "$dir" "Edits before run $(clock "$start")"
+        base=$(git -C "$dir" log -1 --format=%H --grep='^Run [0-9]' 2> /dev/null)
+        edits=$(git -C "$dir" -c core.quotePath=false log --name-only --format= ${base:+"$base.."} 2> /dev/null |
+            sort -u | awk 'NF { printf "%s%s", sep, $0; sep = ", " }')
+    fi
+    write_brief "$dir" "$edits"
+    lines=$(cat "$dir/.afk/log" 2> /dev/null | wc -l)
     log "$dir" run "$2"
     out=$dir/.afk/runs/$(date -d "@$start" +%Y-%m-%dT%H-%M-%S).log
-    # The full path of prompt.sh, so that pkill -f finds the run. The script
-    # does not get the lock, because a process that it starts in the
+    # The full path of prompt.sh, so that stop_command finds the run. The
+    # script does not get the lock, because a process that it starts in the
     # background can live after the run, for example the alerter of notify.sh.
     (cd "$dir" && timeout --kill-after=10 "$(seconds "$(setting "$dir" timeout 10m)")" bash "$dir/prompt.sh") \
         < /dev/null > "$out" 2>&1 9>&-
     status=$?
     case $status in
         0) result=ok ;;
+        75) result=skip ;;
         124) result=timeout ;;
         *) result="failed: exit $status" ;;
     esac
-    took=$(( $(date +%s) - start ))
-    if [ "$took" -lt 60 ]; then
-        took="${took}s"
+    if [ "$status" = 75 ]; then
+        # The script could not do its work now, for example because the gate
+        # of sbox is closed. The run does not count, and the task tries again
+        # in 5 minutes. The log keeps a skip line in place of the run line,
+        # with the last line of the output as the reason.
+        if [ -n "$previous" ]; then
+            echo "$previous" > "$dir/.afk/last-run"
+        else
+            rm -f "$dir/.afk/last-run"
+        fi
+        echo $(( $(date +%s) + 300 )) > "$dir/.afk/next-try"
+        sed -i "$(( lines + 1 ))d" "$dir/.afk/log"
+        reason=$(tail -n 1 "$out")
+        log "$dir" skip "${reason:-exit 75}"
     else
-        took="$(( (took + 30) / 60 )) min"
+        took=$(( $(date +%s) - start ))
+        if [ "$took" -lt 60 ]; then
+            took="${took}s"
+        else
+            took="$(( (took + 30) / 60 )) min"
+        fi
+        result="$result, $took"
+        log "$dir" end "$result"
     fi
-    log "$dir" end "$result, $took"
+    [ -d "$dir/.git" ] && commit "$dir" "Run $(clock "$start"): $result"
 
     # A task that runs each minute must not fill the disk. The runs keep only
     # the output that is not empty, of the last 100 runs, and the log keeps
@@ -85,22 +186,27 @@ run_task() {
     if [ "$(wc -l < "$dir/.afk/log")" -gt 2000 ]; then
         tail -n 1000 "$dir/.afk/log" > "$dir/.afk/log.tmp" && mv "$dir/.afk/log.tmp" "$dir/.afk/log"
     fi
-    [ "$status" = 0 ]
+    return "$status"
 }
 
-# Prints the state of a task, its schedule and the result of its last run. The
-# second argument goes after the state.
+# Prints the state of a task, its schedule, the result of its last run and its
+# findings.
 task_status() {
     dir=$1
     name=$(basename "$dir")
+    next_try=$(cat "$dir/.afk/next-try" 2> /dev/null || echo 0)
     if ! enabled "$dir"; then
-        echo "$name: disabled$2"
+        echo "$name: disabled"
     elif running "$dir"; then
-        echo "$name: running$2"
+        echo "$name: running"
     elif since=$(due_since "$dir"); then
-        echo "$name: due since $(clock "$since")$2"
+        if [ "$next_try" -gt "$now" ]; then
+            echo "$name: due since $(clock "$since"), next try at $(clock "$next_try")"
+        else
+            echo "$name: due since $(clock "$since")"
+        fi
     else
-        echo "$name: not due$2"
+        echo "$name: not due"
     fi
     schedule=$(setting "$dir" schedule "")
     last=$(cat "$dir/.afk/last-run" 2> /dev/null)
@@ -113,29 +219,16 @@ task_status() {
     echo "    schedule ${schedule:-none}, last run $last_text, next $next_text"
     end=$(awk '$3 == "end" { line = $0 } END { print line }' "$dir/.afk/log" 2> /dev/null)
     [ -n "$end" ] && echo "    last result: $(echo "$end" | cut -c 24-)"
+    if [ -f "$dir/output/INDEX.md" ]; then
+        echo "    findings: $(grep -c -w open "$dir/output/INDEX.md") open, $(grep -c -w updated "$dir/output/INDEX.md") updated"
+    fi
 }
 
-# Prints the shell tasks, then the usage of each agent mode with its tasks.
 status_command() {
     first=true
-    modes=
     for dir in "$root"/*/; do
         dir=${dir%/}
         [ -f "$dir/prompt.md" ] || continue
-        mode=$(setting "$dir" mode shell)
-        case $mode in
-            shell) ;;
-            claude | codex)
-                modes="$modes $mode"
-                continue
-                ;;
-            *)
-                $first || echo
-                first=false
-                echo "$(basename "$dir"): unknown mode $mode"
-                continue
-                ;;
-        esac
         $first || echo
         first=false
         if [ ! -f "$dir/prompt.sh" ]; then
@@ -144,36 +237,19 @@ status_command() {
         fi
         task_status "$dir"
     done
-    for mode in claude codex; do
-        case "$modes " in *" $mode "*) ;; *) continue ;; esac
-        $first || echo
-        first=false
-        agent_status "$mode"
-    done
 }
 
-# Starts each due shell task in the background, and does not wait for it.
-# Thus a long run does not stop the ticks, and the other tasks run on time. For
-# each agent mode with tasks, starts agent_tick in the background, which runs
-# at most one task. The service of the timer lets the runs go on after the
-# tick, see afk in home.nix.
+# Starts each due task in the background, and does not wait for it. Thus a
+# long run does not stop the ticks, and the other tasks run on time. The
+# service of the timer lets the runs go on after the tick, see afk in home.nix.
 tick_command() {
     [ -d "$root" ] || exit 0
-    modes=
     for dir in "$root"/*/; do
         dir=${dir%/}
-        [ -f "$dir/prompt.md" ] || continue
-        mode=$(setting "$dir" mode shell)
-        if [ "$mode" != shell ]; then
-            modes="$modes $mode"
-            continue
-        fi
-        [ -f "$dir/prompt.sh" ] && enabled "$dir" || continue
+        [ -f "$dir/prompt.md" ] && [ -f "$dir/prompt.sh" ] && enabled "$dir" || continue
+        [ "$now" -lt "$(cat "$dir/.afk/next-try" 2> /dev/null || echo 0)" ] && continue
         since=$(due_since "$dir") || continue
         run_task "$dir" "due since $(clock "$since")" &
-    done
-    for mode in claude codex; do
-        case "$modes " in *" $mode "*) agent_tick "$mode" & ;; esac
     done
 }
 
@@ -183,39 +259,32 @@ run_command() {
         echo "no task $1: $dir/prompt.md does not exist" >&2
         exit 1
     fi
-    mode=$(setting "$dir" mode shell)
-    case $mode in
-        shell)
-            if [ ! -f "$dir/prompt.sh" ]; then
-                echo "no script for task $1: $dir/prompt.sh does not exist" >&2
-                exit 1
-            fi
-            run_task "$dir" "manual"
-            status=$?
-            cat "$out" 2> /dev/null
-            exit "$status"
-            ;;
-        claude | codex) agent_run "$dir" ;;
-        *)
-            echo "task $1 has the unknown mode $mode" >&2
-            exit 1
-            ;;
-    esac
+    if [ ! -f "$dir/prompt.sh" ]; then
+        echo "no script for task $1: $dir/prompt.sh does not exist" >&2
+        exit 1
+    fi
+    run_task "$dir" "manual"
+    status=$?
+    cat "$out" 2> /dev/null
+    exit "$status"
 }
 
-# A shell run stops at once, with the result failed: exit 143. An agent run
-# stops in some seconds, see run_agent.
+# The run is a process group, because timeout makes one: timeout, prompt.sh,
+# and each sbox and docker of the script. A SIGTERM to the group stops all of
+# them, and each sbox then stops its container. The result is then
+# failed: exit 143.
 stop_command() {
     dir=$root/$1
     if ! running "$dir"; then
         echo "no active run of task $1" >&2
         exit 1
     fi
-    if [ "$(setting "$dir" mode shell)" = shell ]; then
-        pkill -f "$dir/prompt.sh"
-    else
-        touch "$dir/.afk/stop"
+    group=$(ps -A -o pgid= -o args= | awk -v script="$dir/prompt.sh" 'index($0, script) { print $1; exit }')
+    if [ -z "$group" ]; then
+        echo "no process of task $1" >&2
+        exit 1
     fi
+    kill -TERM -- "-$group"
 }
 
 case $1 in

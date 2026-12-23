@@ -1,5 +1,5 @@
 # The functions of afk.sh for the settings of a task, the schedule and the
-# log, in all modes. Source this file after you set root, the directory of the
+# log. Source this file after you set root, the directory of the
 # tasks, and now, the epoch of the start.
 
 # {{{ Settings

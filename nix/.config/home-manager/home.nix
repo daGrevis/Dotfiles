@@ -18,13 +18,14 @@ let
     }
   ) { inherit (stdenv.hostPlatform) system; }).callPackage ./recursive-nerd.nix { };
   claude-code = pkgs.callPackage ./claude-code.nix { };
-  # The packages of the afk image. They are Linux packages also on macOS, where
+  afk = pkgs.callPackage ./afk.nix { inherit dotfilesDirectory; };
+  # The packages of the sbox image. They are Linux packages also on macOS, where
   # Docker Desktop runs the image in a Linux VM.
-  afk-pkgs = if stdenv.hostPlatform.isLinux then pkgs else import pkgs.path { system = "${stdenv.hostPlatform.parsed.cpu.name}-linux"; };
-  afk = pkgs.callPackage ./afk.nix {
+  sbox-pkgs = if stdenv.hostPlatform.isLinux then pkgs else import pkgs.path { system = "${stdenv.hostPlatform.parsed.cpu.name}-linux"; };
+  sbox = pkgs.callPackage ./sbox.nix {
     inherit claude-code dotfilesDirectory;
-    image = afk-pkgs.callPackage ./afk-image.nix {
-      claude-code = afk-pkgs.callPackage ./claude-code.nix { };
+    image = sbox-pkgs.callPackage ./sbox-image.nix {
+      claude-code = sbox-pkgs.callPackage ./claude-code.nix { };
       inherit username;
       uid = if stdenv.hostPlatform.isLinux then 1001 else 501;
       gid = if stdenv.hostPlatform.isLinux then 100 else 20;
@@ -201,6 +202,7 @@ in
     recursive-nerd
     rename
     ripgrep
+    sbox
     shellcheck
     sops
     sqlite
