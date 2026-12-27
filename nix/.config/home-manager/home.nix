@@ -3,8 +3,6 @@
 let
   inherit (pkgs) stdenv;
   username = "dagrevis";
-  theme = "nightfox";
-  themeColors = builtins.fromJSON (builtins.readFile "${dotfilesDirectory}/sh/sh/themes/${theme}.json");
   homeDirectory = if stdenv.hostPlatform.isLinux then "/home/${username}" else "/Users/${username}";
   dotfilesDirectory = "${homeDirectory}/Dotfiles";
   # The fonts build with a fixed nixpkgs, so a nixpkgs update does not patch them again.
@@ -122,6 +120,10 @@ let
   # .kitty-wrapped, so this function of kitty finds it by its command line.
   reloadKitty = ''
     $DRY_RUN_CMD ${pkgs.kitty}/bin/kitty +runpy 'from kitty.utils import reload_conf_in_all_kitties; reload_conf_in_all_kitties()' || true
+  '';
+  # Gives the theme of ~/.env to a tmux and a kitty that already run.
+  applyTheme = ''
+    PATH="${pkgs.tmux}/bin:${pkgs.kitty}/bin:$PATH" $DRY_RUN_CMD ${pkgs.bash}/bin/bash "$HOME/sh/apply-theme.sh" --force || true
   '';
 in
 {
@@ -273,42 +275,86 @@ in
   home.file.".zshrc".source = "${dotfilesDirectory}/zsh/.zshrc";
   home.file.".zshenv".source = "${dotfilesDirectory}/zsh/.zshenv";
   home.file."sh/".source = "${dotfilesDirectory}/sh/sh";
-  home.file."theme.sh".text =
-    ''
-      #!/usr/bin/env bash
 
-      export THEME='${theme}'
-      export THEME_BLACK='${themeColors.black}'
-      export THEME_RED='${themeColors.red}'
-      export THEME_GREEN='${themeColors.green}'
-      export THEME_YELLOW='${themeColors.yellow}'
-      export THEME_BLUE='${themeColors.blue}'
-      export THEME_MAGENTA='${themeColors.magenta}'
-      export THEME_CYAN='${themeColors.cyan}'
-      export THEME_WHITE='${themeColors.white}'
-      export THEME_BRIGHT_BLACK='${brighten themeColors.black}'
-      export THEME_BRIGHT_RED='${brighten themeColors.red}'
-      export THEME_BRIGHT_GREEN='${brighten themeColors.green}'
-      export THEME_BRIGHT_YELLOW='${brighten themeColors.yellow}'
-      export THEME_BRIGHT_BLUE='${brighten themeColors.blue}'
-      export THEME_BRIGHT_MAGENTA='${brighten themeColors.magenta}'
-      export THEME_BRIGHT_CYAN='${brighten themeColors.cyan}'
-      export THEME_BRIGHT_WHITE='${brighten themeColors.white}'
-      export THEME_ORANGE='${themeColors.orange}'
-      export THEME_PINK='${themeColors.pink}'
-      export THEME_COMMENT='${themeColors.comment}'
-      export THEME_BG0='${themeColors.bg0}'
-      export THEME_BG1='${themeColors.bg1}'
-      export THEME_BG2='${themeColors.bg2}'
-      export THEME_BG3='${themeColors.bg3}'
-      export THEME_BG4='${themeColors.bg4}'
-      export THEME_FG0='${themeColors.fg0}'
-      export THEME_FG1='${themeColors.fg1}'
-      export THEME_FG2='${themeColors.fg2}'
-      export THEME_FG3='${themeColors.fg3}'
-      export THEME_SEL0='${themeColors.sel0}'
-      export THEME_SEL1='${themeColors.sel1}'
-    '';
+  # }}}
+
+  # {{{ Themes
+
+  # Every theme of sh/sh/themes, for shells and for kitty. THEME in ~/.env picks
+  # one of them without a rebuild, see sh/sh/theme.sh.
+  home.file.".config/themes" = {
+    source = pkgs.linkFarm "themes" (lib.concatMap (file:
+      let
+        theme = lib.removeSuffix ".json" file;
+        themeColors = builtins.fromJSON (builtins.readFile "${dotfilesDirectory}/sh/sh/themes/${file}");
+      in [
+        {
+          name = "${theme}/theme.sh";
+          path = pkgs.writeText "theme.sh" ''
+            #!/usr/bin/env bash
+
+            export THEME='${theme}'
+            export THEME_BLACK='${themeColors.black}'
+            export THEME_RED='${themeColors.red}'
+            export THEME_GREEN='${themeColors.green}'
+            export THEME_YELLOW='${themeColors.yellow}'
+            export THEME_BLUE='${themeColors.blue}'
+            export THEME_MAGENTA='${themeColors.magenta}'
+            export THEME_CYAN='${themeColors.cyan}'
+            export THEME_WHITE='${themeColors.white}'
+            export THEME_BRIGHT_BLACK='${brighten themeColors.black}'
+            export THEME_BRIGHT_RED='${brighten themeColors.red}'
+            export THEME_BRIGHT_GREEN='${brighten themeColors.green}'
+            export THEME_BRIGHT_YELLOW='${brighten themeColors.yellow}'
+            export THEME_BRIGHT_BLUE='${brighten themeColors.blue}'
+            export THEME_BRIGHT_MAGENTA='${brighten themeColors.magenta}'
+            export THEME_BRIGHT_CYAN='${brighten themeColors.cyan}'
+            export THEME_BRIGHT_WHITE='${brighten themeColors.white}'
+            export THEME_ORANGE='${themeColors.orange}'
+            export THEME_PINK='${themeColors.pink}'
+            export THEME_COMMENT='${themeColors.comment}'
+            export THEME_BG0='${themeColors.bg0}'
+            export THEME_BG1='${themeColors.bg1}'
+            export THEME_BG2='${themeColors.bg2}'
+            export THEME_BG3='${themeColors.bg3}'
+            export THEME_BG4='${themeColors.bg4}'
+            export THEME_FG0='${themeColors.fg0}'
+            export THEME_FG1='${themeColors.fg1}'
+            export THEME_FG2='${themeColors.fg2}'
+            export THEME_FG3='${themeColors.fg3}'
+            export THEME_SEL0='${themeColors.sel0}'
+            export THEME_SEL1='${themeColors.sel1}'
+          '';
+        }
+        {
+          name = "${theme}/kitty.conf";
+          path = pkgs.writeText "kitty.conf" ''
+            background ${themeColors.bg0}
+            foreground ${themeColors.fg1}
+
+            color0 ${themeColors.black}
+            color1 ${themeColors.red}
+            color2 ${themeColors.green}
+            color3 ${themeColors.yellow}
+            color4 ${themeColors.blue}
+            color5 ${themeColors.magenta}
+            color6 ${themeColors.cyan}
+            color7 ${themeColors.white}
+
+            color8 ${brighten themeColors.black}
+            color9 ${brighten themeColors.red}
+            color10 ${brighten themeColors.green}
+            color11 ${brighten themeColors.yellow}
+            color12 ${brighten themeColors.blue}
+            color13 ${brighten themeColors.magenta}
+            color14 ${brighten themeColors.cyan}
+            color15 ${brighten themeColors.white}
+          '';
+        }
+      ]
+    ) (lib.attrNames (builtins.readDir "${dotfilesDirectory}/sh/sh/themes")));
+    onChange = applyTheme;
+  };
 
   # }}}
 
@@ -319,16 +365,7 @@ in
   # rebuild. onChange runs only when the file changed.
   home.file.".tmux.conf" = {
     source = "${dotfilesDirectory}/tmux/.tmux.conf";
-    onChange = ''
-      if ${pkgs.tmux}/bin/tmux has-session 2> /dev/null; then
-        # The config reads $THEME_* from the environment of the tmux server,
-        # which has the values from when it started, so give it the new ones.
-        while IFS== read -r name value; do
-          $DRY_RUN_CMD ${pkgs.tmux}/bin/tmux set-environment -g "$name" "$value"
-        done < <(. "$HOME/theme.sh"; env | grep '^THEME')
-        $DRY_RUN_CMD ${pkgs.tmux}/bin/tmux source-file "$HOME/.tmux.conf" || true
-      fi
-    '';
+    onChange = applyTheme;
   };
   home.file.".tmux/plugins/tpm".source = builtins.fetchGit { url = "https://github.com/tmux-plugins/tpm"; };
 
@@ -393,30 +430,6 @@ in
     $DRY_RUN_CMD /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
     rm -r "$(dirname "$iconset")"
   '');
-  home.file.".config/kitty/theme.conf".text =
-    ''
-      background ${themeColors.bg0}
-      foreground ${themeColors.fg1}
-
-      color0 ${themeColors.black}
-      color1 ${themeColors.red}
-      color2 ${themeColors.green}
-      color3 ${themeColors.yellow}
-      color4 ${themeColors.blue}
-      color5 ${themeColors.magenta}
-      color6 ${themeColors.cyan}
-      color7 ${themeColors.white}
-
-      color8 ${brighten themeColors.black}
-      color9 ${brighten themeColors.red}
-      color10 ${brighten themeColors.green}
-      color11 ${brighten themeColors.yellow}
-      color12 ${brighten themeColors.blue}
-      color13 ${brighten themeColors.magenta}
-      color14 ${brighten themeColors.cyan}
-      color15 ${brighten themeColors.white}
-    '';
-  home.file.".config/kitty/theme.conf".onChange = reloadKitty;
 
   # }}}
 

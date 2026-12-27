@@ -133,8 +133,6 @@ zstyle ':fzf-tab:*' fzf-flags --ignore-case
 # Use FZF_DEFAULT_OPTS in fzf-tab too. Without this, fzf-tab clears it.
 zstyle ':fzf-tab:*' use-fzf-default-opts yes
 
-source ~/theme.sh
-
 source ~/sh/prompt.sh
 
 # gcloud
@@ -143,11 +141,29 @@ if [ -f '/Users/dagrevis/google-cloud-sdk/completion.zsh.inc' ]; then . '/Users/
 
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 
-export FZF_DEFAULT_OPTS="--history=$HOME/.fzf_history \
+# Runs before each prompt and each command, and does nothing until ~/.env
+# changes. Then it loads the theme again, here and in tmux and kitty.
+zmodload -F zsh/stat b:zstat
+theme_mtime=none
+update_theme() {
+  local -a mtime
+  zstat -A mtime +mtime ~/.env 2> /dev/null
+  [ "$mtime" = "$theme_mtime" ] && return
+  theme_mtime="$mtime"
+
+  source ~/sh/theme.sh
+
+  export FZF_DEFAULT_OPTS="--history=$HOME/.fzf_history \
     --bind ctrl-n:next-history,ctrl-p:previous-history,ctrl-r:up,change:top \
     --color='bg+:$THEME_BG3' --color='pointer:$THEME_WHITE' --color='hl:$THEME_GREEN' \
     --no-separator \
     --cycle"
+
+  ~/sh/apply-theme.sh &> /dev/null &!
+}
+update_theme
+precmd_functions+=(update_theme)
+preexec_functions+=(update_theme)
 
 command -v fd &> /dev/null
 if [ "$?" != "0" ]; then
