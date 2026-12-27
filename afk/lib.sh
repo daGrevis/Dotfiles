@@ -34,6 +34,16 @@ enabled() {
     [ "$(setting "$1" enabled true)" != false ]
 }
 
+# Prints the catch-up setting of a task: how many missed runs stay owed. 0 is
+# off, also when the value is not a number.
+catch_up() {
+    _value=$(setting "$1" catch-up 0)
+    case $_value in
+        *[!0-9]*) echo 0 ;;
+        *) echo "$_value" ;;
+    esac
+}
+
 # }}}
 
 # {{{ Time
@@ -45,6 +55,8 @@ clock() {
 
 # Prints the epoch of the first minute of a schedule after an epoch. Prints
 # nothing when the expression is not valid or has no time in the next 8 years.
+# With a third argument, prints each minute of the schedule until that epoch,
+# one per line.
 #
 # The schedule uses the systemd OnCalendar syntax, but this awk reads it, so
 # that macOS needs no systemd. It reads the weekdays, the date and the time,
@@ -55,7 +67,7 @@ clock() {
 # The search jumps over each day and each hour that does not match, so it
 # needs at most some thousand steps.
 next_time() {
-    awk -v expr="$1" -v after="$2" '
+    awk -v expr="$1" -v after="$2" -v until="$3" '
         # Succeeds when a value is in a list such as 1,5..9,0/15.
         function in_list(list, value, low,    n, item, i, at, step, first, last) {
             n = split(list, item, ",")
@@ -141,7 +153,7 @@ next_time() {
             if (parts == 3 && !valid(field[3], 0, 59)) exit
 
             t = after - after % 60 + 60
-            limit = t + 8 * 366 * 86400
+            limit = until ? until : t + 8 * 366 * 86400
             while (t <= limit) {
                 split(strftime("%Y %m %d %H %M %u", t), local, " ")
                 if (!in_list(years, local[1] + 0, 1970) || !in_list(months, local[2] + 0, 1) ||
@@ -155,15 +167,26 @@ next_time() {
                     t += 60
                 } else {
                     print t
-                    exit
+                    if (!until) exit
+                    t += 60
                 }
             }
         }'
 }
 
+# Prints the epochs of the runs that a task with catch-up owes, the oldest
+# first: each time of the schedule after the last run, but at most as many as
+# catch-up tells. Prints nothing when catch-up is off.
+owed() {
+    _last=$(cat "$1/.afk/last-run" 2> /dev/null)
+    [ -n "$_last" ] || return
+    next_time "$(setting "$1" schedule "")" "$_last" "$now" | tail -n "$(catch_up "$1")"
+}
+
 # Prints the epoch when a task became due, and fails when it is not due. A
 # task with no last run is due now, if its schedule is valid. If a task cannot
 # run through several times of the schedule, it runs only once when it can.
+# With catch-up, it is due for the oldest run that it owes.
 due_since() {
     _schedule=$(setting "$1" schedule "")
     [ -n "$_schedule" ] || return 1
@@ -173,7 +196,11 @@ due_since() {
         echo "$now"
         return 0
     fi
-    _next=$(next_time "$_schedule" "$_last")
+    if [ "$(catch_up "$1")" -gt 0 ]; then
+        _next=$(owed "$1" | head -n 1)
+    else
+        _next=$(next_time "$_schedule" "$_last")
+    fi
     [ -n "$_next" ] && [ "$_next" -le "$now" ] && echo "$_next"
 }
 

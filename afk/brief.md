@@ -3,7 +3,7 @@ This is an unattended run of the afk task {{task}}. The user message holds the i
 About this run:
 - Now: {{now}} ({{timezone}}).
 - {{last}}
-- The next scheduled run is at {{next}}. It can start later, when the usage limits allow it.
+- {{next}}
 - The run can stop at any moment, for example at a usage limit or at its timeout. Save your work and notes.md often.
 - {{edits}}
 - {{notes}}

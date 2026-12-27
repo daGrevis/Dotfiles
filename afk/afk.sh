@@ -57,6 +57,10 @@ write_brief() {
     fi
     _next=$(next_time "$(setting "$1" schedule "")" "$(date +%s)")
     _next=${_next:+$(clock "$_next")}
+    _next="The next scheduled run is at ${_next:-an unknown time}. It can start later, when the usage limits allow it."
+    # The runs that the task owes after this one, see catch-up in README.md.
+    _owed=$(( $(owed "$1" | wc -l) - 1 ))
+    [ "$_owed" -gt 0 ] && _next="The task missed runs, and $_owed more can follow directly after this run, when the usage limits allow it."
     # Each run reads all of notes.md, so it must not grow with each run. The
     # git history keeps the old text.
     _limit=1500
@@ -74,7 +78,7 @@ write_brief() {
         now=$(date '+%A %Y-%m-%d %H:%M') \
         timezone=$timezone \
         last=$_last \
-        next="${_next:-an unknown time}" \
+        next=$_next \
         edits=$_edits \
         notes=$_notes \
         dir=$1 \
@@ -91,9 +95,10 @@ write_brief() {
 }
 
 # Runs prompt.sh of a task with its timeout, and logs the result. The arguments
-# are the task directory and the text for the run line of the log. Each task
-# has its own lock. Thus a task cannot start while its last run is active, but
-# the other tasks can.
+# are the task directory, the text for the run line of the log, and the epoch
+# when the task became due, or nothing when it is not due. Each task has its
+# own lock. Thus a task cannot start while its last run is active, but the
+# other tasks can.
 run_task() {
     dir=$1
     mkdir -p "$dir/.afk/runs"
@@ -114,7 +119,11 @@ run_task() {
 
     start=$(date +%s)
     previous=$(cat "$dir/.afk/last-run" 2> /dev/null)
-    echo "$start" > "$dir/.afk/last-run"
+    # With catch-up, last-run is the time of the schedule that the run is for,
+    # so that the later times stay owed. The runner writes it after the run, so
+    # that a run that stops at a shutdown also stays owed.
+    catch_up=$(catch_up "$dir")
+    [ "$catch_up" -gt 0 ] || echo "$start" > "$dir/.afk/last-run"
     # Each task is a git repository, so that the history keeps each edit of the
     # user and each change of a run. The first run makes it. The exclude keeps
     # .afk out of git status and out of the commits of the user.
@@ -144,6 +153,7 @@ run_task() {
     (cd "$dir" && timeout --kill-after=10 "$(seconds "$(setting "$dir" timeout 10m)")" bash "$dir/prompt.sh") \
         < /dev/null > "$out" 2>&1 9>&-
     status=$?
+    took=$(( $(date +%s) - start ))
     case $status in
         0) result=ok ;;
         75) result=skip ;;
@@ -154,18 +164,25 @@ run_task() {
         # The script could not do its work now, for example because the gate
         # of sbox is closed. The run does not count, and the task tries again
         # in 5 minutes. The log keeps a skip line in place of the run line,
-        # with the last line of the output as the reason.
+        # with the last line of the output as the reason. A run of a minute or
+        # more did a part of its work, for example before the watchdog of sbox
+        # stopped it. Thus the log keeps its run line, and gets an end line.
         if [ -n "$previous" ]; then
             echo "$previous" > "$dir/.afk/last-run"
         else
             rm -f "$dir/.afk/last-run"
         fi
         echo $(( $(date +%s) + 300 )) > "$dir/.afk/next-try"
-        sed -i "$(( lines + 1 ))d" "$dir/.afk/log"
         reason=$(tail -n 1 "$out")
-        log "$dir" skip "${reason:-exit 75}"
+        if [ "$took" -lt 60 ]; then
+            sed -i "$(( lines + 1 ))d" "$dir/.afk/log"
+            log "$dir" skip "${reason:-exit 75}"
+        else
+            result="stopped: ${reason:-exit 75}"
+            log "$dir" end "$result"
+        fi
     else
-        took=$(( $(date +%s) - start ))
+        [ "$catch_up" -gt 0 ] && echo "${3:-$start}" > "$dir/.afk/last-run"
         if [ "$took" -lt 60 ]; then
             took="${took}s"
         else
@@ -210,13 +227,26 @@ task_status() {
     fi
     schedule=$(setting "$dir" schedule "")
     last=$(cat "$dir/.afk/last-run" 2> /dev/null)
-    next=$(next_time "$schedule" "${last:-$now}")
     last_text=none
     [ -n "$last" ] && last_text=$(clock "$last")
+    catch_up=$(catch_up "$dir")
+    if [ "$catch_up" -gt 0 ]; then
+        # last-run is a time of the schedule here, so the log has the time of
+        # the run, and next is the first time that is not owed.
+        last=$now
+        last_text=$(awk '$3 == "run" { time = $1 " " $2 } END { print time }' "$dir/.afk/log" 2> /dev/null)
+        last_text=${last_text:-none}
+    fi
+    next=$(next_time "$schedule" "${last:-$now}")
     next_text=none
     [ -n "$next" ] && next_text=$(clock "$next")
     [ -n "$schedule" ] && [ -z "$next" ] && next_text="none, because the schedule is not valid or has no more times"
     echo "    schedule ${schedule:-none}, last run $last_text, next $next_text"
+    if [ "$catch_up" -gt 0 ]; then
+        echo "    catch-up $catch_up, owed runs $(owed "$dir" | wc -l)"
+    elif [ "$(setting "$dir" catch-up 0)" != 0 ]; then
+        echo "    catch-up is off, because its value is not a number"
+    fi
     end=$(awk '$3 == "end" { line = $0 } END { print line }' "$dir/.afk/log" 2> /dev/null)
     [ -n "$end" ] && echo "    last result: $(echo "$end" | cut -c 24-)"
     if [ -f "$dir/output/INDEX.md" ]; then
@@ -248,8 +278,10 @@ tick_command() {
         dir=${dir%/}
         [ -f "$dir/prompt.md" ] && [ -f "$dir/prompt.sh" ] && enabled "$dir" || continue
         [ "$now" -lt "$(cat "$dir/.afk/next-try" 2> /dev/null || echo 0)" ] && continue
+        # An active run with catch-up is still due until its end.
+        [ "$(catch_up "$dir")" -gt 0 ] && running "$dir" && continue
         since=$(due_since "$dir") || continue
-        run_task "$dir" "due since $(clock "$since")" &
+        run_task "$dir" "due since $(clock "$since")" "$since" &
     done
 }
 
@@ -263,7 +295,7 @@ run_command() {
         echo "no script for task $1: $dir/prompt.sh does not exist" >&2
         exit 1
     fi
-    run_task "$dir" "manual"
+    run_task "$dir" "manual" "$(due_since "$dir")"
     status=$?
     cat "$out" 2> /dev/null
     exit "$status"

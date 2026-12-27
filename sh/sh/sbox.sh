@@ -34,8 +34,9 @@
 #
 # The final answer goes to stdout, and the messages of sbox go to stderr, each
 # one with the name of the agent first. The exit status is 0 when the run ended
-# ok. It is 75 when the agent did not start, or when it hit the usage limit, so
-# that a later try can work. Each other status is a failure.
+# ok. It is 75 when the agent did not start, or when the usage limit or the
+# watchdog stopped it, so that a later try can work. Each other status is a
+# failure.
 #
 # Gate
 #
@@ -734,8 +735,9 @@ EOF
     fi
     [ -n "$answer" ] && printf '%s\n' "$answer" >&2
     say "$_summary"
-    # A run that hit the usage limit can work after the reset.
-    [ "$result" = limit ] && exit 75
+    # A run that hit the usage limit, or that the watchdog stopped, can work
+    # after the reset.
+    case $result in limit | watchdog:*) exit 75 ;; esac
     exit 1
 }
 
@@ -852,7 +854,7 @@ if [ -z "$(access_token)" ]; then
         claude) say "no access token in $(credentials): run claude, and log in" ;;
         codex) say "no access token in $(credentials): run codex login" ;;
     esac
-    exit 1
+    exit 75
 fi
 if ! reason=$(refresh_token); then
     say "$reason"

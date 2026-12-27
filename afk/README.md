@@ -54,7 +54,8 @@ All tasks are in `~/afk/` on this machine.
     output/INDEX.md          agent: findings with status
     .git/                    runner: the history of your edits and of the runs
     .afk/brief.md            runner: the rules of the run, for sbox
-    .afk/last-run            runner: time of the last run
+    .afk/last-run            runner: time of the last run, or with catch-up, the
+                             time of the schedule that the last run was for
     .afk/next-try            runner: time of the next try after an exit 75
     .afk/log                 runner: one line per decision
     .afk/runs/<time>.log     runner: output of each run
@@ -82,6 +83,7 @@ Shows the uptime of this machine each hour.
 
 - `schedule`: required. See "Schedule syntax".
 - `enabled`: `false` stops the task. The default is `true`. An agent does not change it, but it can propose a stop in `notes.md`.
+- `catch-up`: how many missed runs stay owed, as "Catch-up" tells. The default is `0`, which is off.
 - `timeout`: the hard limit of one run, with all agent calls in it, for example `30s`, `20m` or `1h`. A number with no unit is minutes. The default is `10m`, so set a larger value for a task that calls an agent. `0` gives no limit. At the limit, the run gets `SIGTERM`, and 10 seconds later `SIGKILL`.
 
 ### Schedule syntax
@@ -96,7 +98,19 @@ The schedule uses the systemd `OnCalendar` syntax, for example `*:*` (each minut
 
 It does not read `~` (the last days of a month), time zones or timestamps. It ignores the seconds, because the runner starts only once per minute. `afk status` tells when it cannot read a schedule.
 
-A task with no last run runs at the next tick. If the machine is off or asleep through several times of the schedule, the task runs only once after it wakes.
+A task with no last run runs at the next tick. If the machine is off or asleep through several times of the schedule, the task runs only once after it wakes. "Catch-up" tells how to change that.
+
+### Catch-up
+
+With `catch-up: 7`, a task owes one run for each time of the schedule that it missed, but at most the 7 newest. The runner starts the owed runs one after the other, the oldest first. Thus the schedule sets the amount of work, and not the hour of it. `afk status` shows the number of owed runs.
+
+- Each time with no run counts as missed. For example, the machine was off or asleep, the gate of `sbox` was closed, or the task was disabled.
+- A run stays owed when its script exits with 75, or when its result is `interrupted`.
+- Each other end of a run counts as done, also a failure, a timeout or `afk stop`. Thus a broken script does not loop.
+- `afk run` counts as one owed run.
+- If the machine sleeps during a run, the run can hit its timeout at the wake, and then it counts as done.
+
+Set it only for a task that gives `--gate` to `sbox`. With no gate, nothing limits the owed runs.
 
 ### Log
 
@@ -111,17 +125,19 @@ A task with no last run runs at the next tick. If the machine is off or asleep t
 2026-12-01 17:00 run   manual
 2026-12-01 17:00 end   failed: exit 3, 0s
 2026-12-01 18:00 skip  claude: 5h limit: 42% free, needs 60%, reserve 50%
+2026-12-01 19:00 run   due since 2026-12-01 18:00
+2026-12-01 19:10 end   stopped: claude: watchdog: 5h 48% free, reserve 50%, 10 min
 ```
 
-The result `interrupted` shows a run that stopped before its end line, for example at a shutdown. `afk stop` gives the result `failed: exit 143`. A skip line with the same reason as the line before it stays out of the log. The reason is the text before the first colon.
+The result `interrupted` shows a run that stopped before its end line, for example at a shutdown. `afk stop` gives the result `failed: exit 143`. The result `stopped` shows an exit status of 75 after a minute or more, as "Retries" tells. A skip line with the same reason as the line before it stays out of the log. The reason is the text before the first colon.
 
 The files of a task that runs each minute must not fill the disk. Thus `.afk/runs/` keeps only the output that is not empty, of the last 100 runs. The log keeps at least its last 1000 lines.
 
 ### Retries
 
-A script exits with 75 when it cannot do its work now. For example, `sbox` exits with 75 when its gate is closed, or when the agent hits its usage limit. With `set -e`, the script then also exits with 75.
+A script exits with 75 when it cannot do its work now. For example, `sbox` exits with 75 when its gate is closed, when the agent hits its usage limit, or when the watchdog stops the agent. With `set -e`, the script then also exits with 75.
 
-After an exit status of 75, the run does not count. The runner restores the time of the last run, and the task tries again 5 minutes later. The log gets a skip line in place of the run line, with the last line of the output as the reason. Thus the script must keep its state until the work is done. For example, it marks a pull request as reviewed only after the review.
+After an exit status of 75, the run does not count. The runner restores the time of the last run, and the task tries again 5 minutes later. The log gets a skip line in place of the run line, with the last line of the output as the reason. After a run of a minute or more, the log keeps the run line and gets an end line, because the run did a part of its work. Thus the script must keep its state until the work is done. For example, it marks a pull request as reviewed only after the review.
 
 ## Agents
 
