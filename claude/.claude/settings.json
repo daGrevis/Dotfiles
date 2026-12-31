@@ -30,6 +30,8 @@
   "disableWorkflows": true,
   "skillOverrides": {
     "dataviz": "off",
+    "commit": "user-invocable-only",
+    "rebase": "user-invocable-only",
     "anthropic-skills:built-in-browser": "user-invocable-only",
     "anthropic-skills:chrome-browser": "user-invocable-only",
     "anthropic-skills:computer-use": "user-invocable-only",

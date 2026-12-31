@@ -499,10 +499,14 @@ in
 
   # NOTE: skills are symlinked out of the store, so that a change to a SKILL.md
   # applies in the next session without a rebuild.
+  home.file.".claude/skills/commit".source =
+    config.lib.file.mkOutOfStoreSymlink "${dotfilesDirectory}/claude/.claude/skills/commit";
   home.file.".claude/skills/handoff".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfilesDirectory}/claude/.claude/skills/handoff";
   home.file.".claude/skills/pickup".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfilesDirectory}/claude/.claude/skills/pickup";
+  home.file.".claude/skills/rebase".source =
+    config.lib.file.mkOutOfStoreSymlink "${dotfilesDirectory}/claude/.claude/skills/rebase";
 
   # NOTE: the built-in Concise style and the simple-english plugin style cannot
   # both be active, because outputStyle takes one name. concise-ste merges them.
