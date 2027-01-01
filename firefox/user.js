@@ -6,6 +6,8 @@
 
 // about:config opens without a warning. Default: true.
 user_pref("browser.aboutConfig.showWarning", false);
+// The actions menu does not show when I select text. Default: true.
+user_pref("browser.highlightToSearch.enabled", false);
 // The bookmarks toolbar is hidden. Default: "newtab".
 user_pref("browser.toolbars.bookmarks.visibility", "never");
 // Firefox does not offer to translate Latvian pages. Default: "".
